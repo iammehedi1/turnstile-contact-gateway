@@ -27,7 +27,7 @@ First public release: a PHP and SQLite contact gateway with a JSON API, PHPUnit 
 
 - Repo: https://github.com/iammehedi1/turnstile-contact-gateway (public). It was created after GitHub's "created too many repositories, too quickly" rate limit cleared.
 - Pages: https://iammehedi1.github.io/turnstile-contact-gateway/, deployed from GitHub Actions.
-- The first Pages runs failed. The first started before Pages was enabled. The next ones failed because `deploy-pages@v4` could not read the artifact from the current `upload-pages-artifact@v4`. Bumping to `configure-pages@v6`, `upload-pages-artifact@v5` and `deploy-pages@v5` fixed it.
+- Some early Pages runs failed. The first started before Pages was enabled. Others failed at random with `deploy-pages` reporting "Fetching artifact metadata failed / No artifacts named github-pages". That error appeared on both v4 and v5 of the actions, while the artifact did exist. The workflow now uploads in a `build` job and deploys in a separate `deploy` job (`needs: build`), the standard split. Action majors were also bumped to current versions.
 
 ### Verification result (published URL)
 
