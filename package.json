@@ -1,0 +1,12 @@
+{
+  "name": "turnstile-contact-gateway",
+  "private": true,
+  "license": "MIT",
+  "description": "Browser walkthrough for the simulated preview",
+  "scripts": {
+    "e2e": "node tests/e2e/preview.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

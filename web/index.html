@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="simulated">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Turnstile Contact Gateway: simulated form preview</title>
+  <meta name="description" content="Simulated preview of a PHP and SQLite contact gateway with Turnstile verification, rate limits, duplicate protection and idempotent delivery retries.">
+  <link rel="preload" href="fonts/ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+  <script src="mock.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#contact-form">Skip to the form</a>
+  <a class="skip" href="#demo-controls">Skip to demo controls</a>
+
+  <header class="masthead">
+    <div class="wrap">
+      <h1>Turnstile Contact Gateway</h1>
+      <p class="lede">A contact form backed by a PHP and SQLite gateway: Turnstile verification, bounded validation, per-IP rate limits, duplicate protection, and a delivery retry that never sends twice.</p>
+      <div class="notice" role="note" data-sim-only>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+        <p><strong>Simulated preview.</strong> Verification and delivery are mocked in your browser. Nothing leaves this page: no network calls, no real Turnstile, no email. The PHP service runs only in local development and CI. <a href="#demo-controls">Demo controls</a> let you force each state.</p>
+      </div>
+      <div class="notice notice-live" role="note" data-live-only hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+        <p><strong>Local live mode.</strong> This form posts to the PHP API on this machine. Delivery goes to the local file mail sink.</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <section class="panel form-panel" aria-labelledby="form-title">
+      <h2 id="form-title">Send a message</h2>
+      <p class="muted">All fields except subject are required.</p>
+
+      <div id="result" class="result" tabindex="-1" hidden></div>
+
+      <form id="contact-form" novalidate>
+        <div class="field">
+          <label for="name">Name</label>
+          <input id="name" name="name" type="text" autocomplete="name" maxlength="100" required aria-describedby="name-error">
+          <p class="field-error" id="name-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="email-error">
+          <p class="field-error" id="email-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="subject">Subject <span class="optional">optional</span></label>
+          <input id="subject" name="subject" type="text" maxlength="150" aria-describedby="subject-error">
+          <p class="field-error" id="subject-error" hidden></p>
+        </div>
+        <div class="field">
+          <div class="label-row">
+            <label for="message">Message</label>
+            <span class="counter" id="message-count" aria-live="off">0 / 5000</span>
+          </div>
+          <textarea id="message" name="message" rows="6" maxlength="5000" required aria-describedby="message-hint message-error"></textarea>
+          <p class="hint" id="message-hint">10 to 5000 characters.</p>
+          <p class="field-error" id="message-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <span class="label" id="verify-label">Verification</span>
+          <div class="verify" id="verify" tabindex="-1" aria-labelledby="verify-label" data-state="ready">
+            <svg class="icon verify-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.5 2.5L16 9.5"/></svg>
+            <div>
+              <p class="verify-status" id="verify-status">Verified</p>
+              <p class="verify-meta" data-sim-only>Simulated Turnstile, token <code id="token-preview">none</code></p>
+            </div>
+          </div>
+          <div id="turnstile-widget" data-live-only hidden></div>
+          <p class="field-error" id="token-error" hidden></p>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="submit">Send message</button>
+          <button type="button" class="btn btn-quiet" id="fill-sample" data-sim-only>Fill sample data</button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="side" id="demo-controls" aria-labelledby="controls-title" tabindex="-1">
+      <section class="panel" data-sim-only>
+        <h2 id="controls-title">Demo controls</h2>
+        <fieldset class="scenarios">
+          <legend>Next submission</legend>
+          <p class="hint">Forced outcomes apply to one submission, then reset to normal rules.</p>
+          <label class="choice"><input type="radio" name="scenario" value="normal" checked><span><strong>Normal rules</strong><span class="choice-note">Validation, rate limit and duplicate checks apply as on the server.</span></span></label>
+          <label class="choice"><input type="radio" name="scenario" value="verify-fail"><span><strong>Verification fails</strong><span class="choice-note">Like Cloudflare test secret <code>2x0000…AA</code>.</span></span></label>
+          <label class="choice"><input type="radio" name="scenario" value="reuse-token"><span><strong>Reuse the last token</strong><span class="choice-note">Sends the previous token again.</span></span></label>
+          <label class="choice"><input type="radio" name="scenario" value="rate-limit"><span><strong>Rate limit reached</strong><span class="choice-note">Earlier requests already used this visitor's window.</span></span></label>
+          <label class="choice"><input type="radio" name="scenario" value="delivery-fail"><span><strong>Delivery fails</strong><span class="choice-note">The downstream mail system is down for one attempt.</span></span></label>
+        </fieldset>
+
+        <div class="clock">
+          <div>
+            <p class="clock-label">Simulated clock</p>
+            <p class="clock-value"><span id="clock-value">+0:00</span></p>
+            <p class="hint" id="limit-usage">0 of 5 requests used in this 10 minute window</p>
+          </div>
+          <button type="button" class="btn btn-secondary" id="advance-clock">Advance 10 minutes</button>
+        </div>
+        <p class="hint">Limit: 5 checked requests per 10 minutes per visitor, the server default. Advancing the clock lets earlier hits expire.</p>
+        <button type="button" class="btn btn-quiet" id="reset-demo">Reset demo</button>
+      </section>
+
+      <section class="panel" aria-labelledby="sink-title">
+        <h2 id="sink-title">Mail sink <span class="count" id="sink-count" data-sim-only>0</span></h2>
+        <p class="muted" data-sim-only>Simulated. Each delivered message lands here exactly once.</p>
+        <p class="muted" data-live-only hidden>Check the local sink directory for .eml files.</p>
+        <p class="empty" id="sink-empty" data-sim-only>No messages yet. A successful send appears here.</p>
+        <ol class="sink" id="sink-list"></ol>
+      </section>
+
+      <section class="panel" aria-labelledby="response-title">
+        <h2 id="response-title">Last API response</h2>
+        <p class="empty" id="response-empty">Send the form to see the JSON the API returns.</p>
+        <div id="response-box" hidden>
+          <p class="http-status"><span id="response-status"></span></p>
+          <pre class="code" tabindex="0" aria-label="Response body"><code id="response-body"></code></pre>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="wrap explainer" aria-labelledby="how-title">
+    <h2 id="how-title">How the gateway checks a request</h2>
+    <ol class="steps">
+      <li><strong>Payload size.</strong> Bodies over 16 KB get 413 before anything is parsed further.</li>
+      <li><strong>Field validation.</strong> Length bounds, email format, single-line headers. Failures return 422 with per-field messages.</li>
+      <li><strong>Rate limit.</strong> Hits are stored per HMAC-hashed IP with an expiry in SQLite. Over the limit returns 429 and Retry-After.</li>
+      <li><strong>Token reuse.</strong> Every Turnstile token hash is remembered. A second use returns 409 without calling Cloudflare.</li>
+      <li><strong>Turnstile siteverify.</strong> Server-side check behind an interface. A failed or unreachable verifier returns 403.</li>
+      <li><strong>Duplicate content.</strong> The same message within 24 hours returns 409.</li>
+      <li><strong>Delivery.</strong> A failure keeps the message as pending and returns 502 with its idempotency key. A retry with that key makes one new attempt. A delivered key is never sent again.</li>
+    </ol>
+    <p class="muted">Source, tests and setup: <a href="https://github.com/iammehedi1/turnstile-contact-gateway">github.com/iammehedi1/turnstile-contact-gateway</a>. All names and addresses on this page are synthetic.</p>
+  </section>
+
+  <footer class="wrap footer">
+    <p>MIT licensed. IBM Plex fonts under the SIL Open Font License.</p>
+  </footer>
+</body>
+</html>

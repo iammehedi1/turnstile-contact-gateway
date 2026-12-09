@@ -1,0 +1,26 @@
+{
+    "name": "iammehedi1/turnstile-contact-gateway",
+    "description": "Self-contained PHP + SQLite contact form gateway with Turnstile verification, rate limits, duplicate protection and idempotent delivery.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.3",
+        "ext-pdo_sqlite": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.0"
+    },
+    "autoload": {
+        "psr-4": { "ContactGateway\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "ContactGateway\\Tests\\": "tests/" }
+    },
+    "config": {
+        "platform": { "php": "8.3.0" },
+        "sort-packages": true
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}
