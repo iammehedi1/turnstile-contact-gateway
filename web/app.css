@@ -84,6 +84,8 @@ p { margin: 0; }
   background: var(--ink); color: #fff; padding: 0.75rem 1rem; border-radius: var(--radius);
 }
 .skip:focus { top: 1rem; }
+/* outranks a:hover, which would put accent text on the ink background */
+.skip:focus, .skip:hover { color: #fff; }
 
 .wrap { max-width: 1180px; margin: 0 auto; padding: 0 1.5rem; }
 
