@@ -23,6 +23,8 @@ First public release: a PHP and SQLite contact gateway with a JSON API, PHPUnit 
   - Simulated preview walkthrough (Playwright, Chromium): success
 - Pages run: https://github.com/iammehedi1/turnstile-contact-gateway/actions/runs/48342307338 (success)
 
+- Runs on commit `45dbdac` (Pages split into build and deploy jobs): CI https://github.com/iammehedi1/turnstile-contact-gateway/actions/runs/48343003787 (success), Pages https://github.com/iammehedi1/turnstile-contact-gateway/actions/runs/48343003910 (success). The 16-check walkthrough was re-run against the live URL after this deploy and passed.
+
 ### Publication result
 
 - Repo: https://github.com/iammehedi1/turnstile-contact-gateway (public). It was created after GitHub's "created too many repositories, too quickly" rate limit cleared.
