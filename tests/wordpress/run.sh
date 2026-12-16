@@ -26,6 +26,7 @@ admin_pass=$(openssl rand -hex 16)
 wp core install --url="$WP" --title="CG CI" --admin_user=ci-admin --admin_password="$admin_pass" --admin_email=ci-admin@example.com --skip-email >/dev/null
 wp plugin activate contact-gateway
 wp --version
+echo "wordpress_version=$(wp core version | tr -d '\r')"
 page=$(wp post create --post_type=page --post_status=publish --post_title=Contact --post_content='[contact_gateway]' --porcelain | tr -d '\r')
 
 html=$(curl -s "$WP/?page_id=$page")

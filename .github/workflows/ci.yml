@@ -2,43 +2,156 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# Actions minutes are shared with other projects: a newer push cancels the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   php:
     name: PHPUnit + API smoke (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.5']
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_sqlite, mbstring
+          extensions: pdo_sqlite, mbstring, curl
           coverage: none
       - run: composer install --no-interaction --no-progress
       - run: vendor/bin/phpunit
       - name: API smoke test on the built-in server (127.0.0.1:10900)
         run: ./tests/smoke.sh
 
-  preview:
-    name: Simulated preview walkthrough (Playwright)
+  quality:
+    name: PHPStan, coverage, mutation, OpenAPI, conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, mbstring, curl
+          coverage: pcov
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: composer install --no-interaction --no-progress
+      - run: npm ci
+      - name: PHPStan (src at max, tests at 6, WordPress plugin at 8)
+        run: |
+          vendor/bin/phpstan analyse --no-progress
+          vendor/bin/phpstan analyse -c phpstan-tests.neon --no-progress
+          vendor/bin/phpstan analyse -c phpstan-wordpress.neon --no-progress
+      - name: PHPUnit with coverage
+        run: |
+          mkdir -p evidence
+          vendor/bin/phpunit --log-junit evidence/junit.xml --coverage-clover evidence/clover.xml --coverage-text=evidence/coverage.txt
+          sed -n '1,12p' evidence/coverage.txt
+      - name: Mutation testing (Infection)
+        run: vendor/bin/infection --no-progress --logger-github=false
+      - name: OpenAPI lint (Redocly)
+        run: npm run -s lint:openapi
+      - name: Browser simulator matches the PHP golden file
+        run: npm run -s conformance | tee evidence/conformance.txt
+      - name: API smoke transcript
+        run: ./tests/smoke.sh | tee evidence/smoke.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: evidence-quality
+          path: evidence/
+
+  wordpress:
+    name: WordPress plugin against real WordPress (Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: composer install --no-interaction --no-progress --no-dev
+      - run: npm ci && npx playwright install --with-deps chromium
+      - name: Compose up, WP-CLI install, shortcode + REST relay + browser flow
+        run: |
+          mkdir -p evidence
+          CG_BROWSER=1 tests/wordpress/run.sh 2>&1 | tee evidence/wordpress.txt
+          exit "${PIPESTATUS[0]}"
+      - name: Logs on failure
+        if: failure()
+        working-directory: tests/wordpress
+        run: docker compose logs --tail=80
+      - if: always()
+        working-directory: tests/wordpress
+        run: docker compose down -v
+      - uses: actions/upload-artifact@v7
+        with:
+          name: evidence-wordpress
+          path: evidence/
+
+  site:
+    name: Build Pages site + browser walkthrough
+    needs: [php, quality, wordpress]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Serve web/ and walk through every state
+          cache: npm
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: evidence-*
+          path: evidence
+          merge-multiple: true
+      - name: Assemble the site with CI evidence
         run: |
-          python3 -m http.server 10901 --bind 127.0.0.1 -d web >/dev/null 2>&1 &
+          php tools/evidence.php evidence
+          mkdir -p _site/evidence
+          cp -R web/. _site/
+          cp openapi.yaml _site/
+          cp evidence/summary.json evidence/coverage.txt evidence/infection-summary.log evidence/smoke.txt evidence/wordpress.txt evidence/conformance.txt _site/evidence/
+      - run: npm ci && npx playwright install --with-deps chromium
+      - name: Walk through the built site under its /turnstile-contact-gateway/ subpath
+        run: |
+          mkdir -p .tmp/serve && cp -R _site .tmp/serve/turnstile-contact-gateway
+          python3 -m http.server 10901 --bind 127.0.0.1 -d .tmp/serve >/dev/null 2>&1 &
           sleep 1
-          BASE_URL=http://127.0.0.1:10901/ npm run e2e
+          BASE_URL=http://127.0.0.1:10901/turnstile-contact-gateway/ npm run e2e
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

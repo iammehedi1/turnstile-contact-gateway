@@ -1,0 +1,14 @@
+{
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": { "directories": ["src"] },
+    "timeout": 20,
+    "threads": "max",
+    "logs": {
+        "text": "evidence/infection.log",
+        "summary": "evidence/infection-summary.log",
+        "json": "evidence/infection.json"
+    },
+    "mutators": { "@default": true },
+    // The curl tests start a local HTTP server per class; mutants are judged by the unit suite.
+    "testFrameworkOptions": "--exclude-group=integration"
+}
