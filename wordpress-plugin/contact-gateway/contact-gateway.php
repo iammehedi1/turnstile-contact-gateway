@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Contact Gateway (Turnstile)
  * Description:       [contact_gateway] shortcode: a Turnstile-protected contact form that relays to a turnstile-contact-gateway service with signed server-to-server requests.
- * Version:           0.2.0
+ * Version:           0.2.1
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * License:           MIT
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once __DIR__ . '/includes/class-cg-signer.php';
 
 const CG_OPTION  = 'contact_gateway_settings';
-const CG_VERSION = '0.2.0';
+const CG_VERSION = '0.2.1';
 
 /**
  * Settings with defaults. The secret can also come from wp-config.php

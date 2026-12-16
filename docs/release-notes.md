@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased: audit hardening fixes
+## v0.2.1 (2026-12-17): audit hardening fixes
 
 Confirmed defects from an audit pass, each with a regression test.
 
@@ -31,7 +31,11 @@ Confirmed defects from an audit pass, each with a regression test.
 - WordPress plugin against real WordPress (Docker not available locally).
 - GitHub Actions and the deployed Pages URL.
 
-## Unreleased: Pages demo on the v0.2 simulator
+### Verified in CI
+
+CI run 49889965120 on ce69930 passed all six jobs: PHPUnit and API smoke on PHP 8.3 and 8.5, the plugin against real WordPress in Docker, PHPStan with coverage, Infection, OpenAPI and conformance, and the Pages build, browser walkthrough and deploy.
+
+## v0.2.1 (2026-12-17): Pages demo on the v0.2 simulator
 
 The GitHub Pages demo now runs on `web/sim/gateway.js`, the same simulator checked against the PHP golden file.
 
