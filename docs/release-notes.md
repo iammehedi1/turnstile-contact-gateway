@@ -1,5 +1,41 @@
 # Release notes
 
+## v0.2.0 (2026-12-16)
+
+Queue-based delivery, signed webhooks, spam friction, an OpenAPI spec, a WordPress shortcode plugin tested against real WordPress, and stricter static analysis.
+
+**Tested commit:** `a94ba6c13b49c93e8b319be7188e8cef6afe3d30`; this notes file was added in a later docs-only commit (CI run linked below).
+
+### Changes
+
+- `202 Accepted` with one SQLite job per channel; a worker delivers with leases, equal-jitter backoff, `Retry-After` support and a dead-letter list (`bin/gateway dlq:list|dlq:show|dlq:replay`).
+- Mail channel (file sink or sendmail), JSON webhook signed with the Standard Webhooks scheme, Slack webhook with mrkdwn escaping.
+- SSRF policy for webhook targets: https only, public addresses only (IPv4-mapped and NAT64 included), pinned resolution, no redirects.
+- Honeypot with a fake success, HMAC form stamp with minimum fill time, sliding-window limits per IP and per email, `Idempotency-Key` header with replay and conflict detection.
+- Inbound signed requests from the WordPress plugin, with replay protection on `webhook-id`.
+- OpenAPI 3.1 spec with a two-way contract test; Redocly lint.
+- PHPStan max on `src`, 6 on tests, 8 on the plugin; Infection mutation testing in CI.
+- `web/sim/gateway.js`: a JavaScript mirror of the pipeline, checked against a PHP golden file. The Pages page itself still runs the v0.1 mock.
+
+### Checks run locally (macOS, PHP 8.6.0, Node 23)
+
+- `vendor/bin/phpunit`: 237 tests OK.
+- `vendor/bin/phpstan analyse` with `phpstan.neon`, `phpstan-tests.neon`, `phpstan-wordpress.neon`: no errors.
+- `npm run conformance`: 160/160 values match the PHP golden file.
+- `tests/smoke.sh`: 29 checks passed on 127.0.0.1:10900.
+- `npm run lint:openapi`: valid.
+- Not run locally: Infection (no coverage driver) and the WordPress Docker job (no local Docker).
+
+### Checks run in CI (GitHub Actions)
+
+- CI run: https://github.com/iammehedi1/turnstile-contact-gateway/actions/runs/49847433783 (success, including deploy). Jobs: PHPUnit and smoke on PHP 8.3 and 8.5; PHPStan, coverage, Infection, Redocly, conformance and smoke on PHP 8.4; plugin against real WordPress with curl checks and a Chromium run; Pages build with the browser walkthrough under the project subpath; deploy.
+
+### Pages verification
+
+- `BASE_URL=https://iammehedi1.github.io/turnstile-contact-gateway/ node tests/e2e/preview.mjs` passed 16 checks against the live URL: desktop 1440x900, mobile 390x844 (no horizontal scroll, 44px targets), keyboard (skip link, focus rings), no off-origin requests.
+- All assets, `openapi.yaml`, `sim/gateway.js` and `evidence/summary.json` return 200.
+- `impeccable detect` on the live URL: 3 findings (two line lengths over 80 characters, one nested card) left open; the page is still the v0.1 design.
+
 ## v0.1.0 (2026-12-09)
 
 First public release: a PHP and SQLite contact gateway with a JSON API, PHPUnit tests, an API smoke test, and a simulated preview on GitHub Pages.
