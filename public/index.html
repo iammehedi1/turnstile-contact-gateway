@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact gateway: local test form</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; color: #1c1e21; }
+    label { display: block; margin-top: 1rem; font-weight: 600; }
+    input, textarea { width: 100%; padding: .6rem; font: inherit; border: 1px solid #8b8a84; border-radius: 6px; box-sizing: border-box; }
+    button { margin-top: 1rem; min-height: 44px; padding: 0 1.2rem; font: inherit; font-weight: 600; background: #0e6a62; color: #fff; border: 0; border-radius: 6px; }
+    :focus-visible { outline: 3px solid #0e6a62; outline-offset: 2px; }
+    .trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+    pre { background: #f4f3ef; padding: 1rem; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>Local test form</h1>
+  <p>Posts to <code>/api/contact</code> on this machine. Uses Cloudflare's always-pass test sitekey; deliveries land in the local mail sink.</p>
+  <form id="f">
+    <label for="name">Name</label><input id="name" name="name" autocomplete="name" required>
+    <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
+    <label for="subject">Subject (optional)</label><input id="subject" name="subject">
+    <label for="message">Message</label><textarea id="message" name="message" rows="5" required></textarea>
+    <div class="trap" aria-hidden="true"><label for="website">Leave empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+    <div class="cf-turnstile" data-sitekey="1x00000000000000000000AA" style="margin-top:1rem"></div>
+    <button type="submit">Send</button>
+  </form>
+  <pre id="out" aria-live="polite"></pre>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <script>
+    let stamp = null;
+    const key = crypto.randomUUID();
+    fetch('/api/form-stamp').then(r => r.json()).then(d => { stamp = d.stamp; });
+    document.getElementById('f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      data.token = data['cf-turnstile-response'];
+      delete data['cf-turnstile-response'];
+      data.form_stamp = stamp;
+      const res = await fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(data) });
+      document.getElementById('out').textContent = res.status + '\n' + JSON.stringify(await res.json(), null, 2);
+      if (window.turnstile) window.turnstile.reset();
+    });
+  </script>
+</body>
+</html>

@@ -4,194 +4,224 @@ declare(strict_types=1);
 
 namespace ContactGateway;
 
-use ContactGateway\Delivery\DeliveryFailed;
-use ContactGateway\Delivery\Message;
-use ContactGateway\Delivery\Transport;
+use ContactGateway\Security\FormStamp;
 use ContactGateway\Verification\Verifier;
 use PDO;
 
 /**
- * Contact submission pipeline. Order of checks:
- *   payload size -> field validation -> IP rate limit -> token reuse -> Turnstile
- *   -> idempotency / duplicate content -> delivery.
+ * Accepts a contact submission and queues its deliveries. Checks, cheapest first:
  *
- * Retry rule: a failed delivery stays stored as "pending". A later request with the
- * same idempotency key (and the same content) makes exactly one new delivery attempt.
- * A key whose message is already delivered is answered from storage and never sent again.
+ *   size -> honeypot -> form stamp (fill time) -> validation -> rate limits (IP, email)
+ *   -> idempotency replay -> token reuse -> Turnstile siteverify -> duplicate content -> enqueue
+ *
+ * Nothing is delivered here: a 202 means "durably stored with one queued job per channel".
+ * The Worker delivers, retries with backoff, and dead-letters. Every response carries a
+ * trace of the stages it passed, used for logs, the conformance vectors and the simulator.
  */
 final class Gateway
 {
-    public const DEFAULTS = [
-        'ip_hash_key' => '',
-        'max_body_bytes' => 16384,
-        'rate_limit_max' => 5,
-        'rate_limit_window' => 600,
-        'token_ttl' => 86400,
-        'duplicate_window' => 86400,
-        'mail_to' => 'inbox@example.com',
-        'mail_from' => 'Contact Gateway <gateway@example.com>',
-    ];
-
-    /** @var array<string,mixed> */
-    private array $config;
-    private RateLimiter $limiter;
-
-    /** @param array<string,mixed> $config */
     public function __construct(
         private readonly PDO $pdo,
         private readonly Verifier $verifier,
-        private readonly Transport $transport,
         private readonly Clock $clock,
-        array $config,
+        private readonly Config $config,
     ) {
-        $this->config = $config + self::DEFAULTS;
-        if (strlen((string) $this->config['ip_hash_key']) < 16) {
-            throw new \InvalidArgumentException('ip_hash_key must be at least 16 characters.');
-        }
-        $this->limiter = new RateLimiter($pdo, $clock);
     }
 
-    /** @param array<mixed> $input */
-    public function submit(array $input, string $ip, int $bodyBytes): Response
+    /**
+     * @param array<mixed> $input decoded request body
+     * @param bool $signed true when the request came through a verified server-to-server signature
+     */
+    public function submit(array $input, string $ip, int $bodyBytes, ?string $idempotencyHeader = null, bool $signed = false): Response
     {
-        if ($bodyBytes > $this->config['max_body_bytes']) {
-            return $this->error(413, 'payload_too_large', 'The request is too large.');
-        }
+        $trace = new Trace();
+        $now = $this->clock->now();
 
+        if ($bodyBytes > $this->config->maxBodyBytes) {
+            return $trace->stop('size', $this->error(413, 'payload_too_large', 'The request is too large.'));
+        }
+        $trace->pass('size');
+
+        // Honeypot: a field humans never see. Answer exactly like a success so the bot learns nothing.
+        $trap = $input[$this->config->honeypotField] ?? '';
+        if ($trap !== '') {
+            return $trace->stop('honeypot', $this->accepted('sub_' . bin2hex(random_bytes(12)), 'auto-' . bin2hex(random_bytes(8))), 'trap');
+        }
+        $trace->pass('honeypot');
+
+        if ($this->config->requireFormStamp) {
+            $key = $signed ? $this->config->inboundSecret : $this->config->formStampKey;
+            $stamp = is_string($input['form_stamp'] ?? null) ? $input['form_stamp'] : '';
+            [$verdict, $wait] = FormStamp::check($stamp, $key, $now, $this->config->minFillSeconds, $this->config->maxFormAge);
+            if ($verdict !== FormStamp::OK) {
+                $response = match ($verdict) {
+                    FormStamp::TOO_FAST => $this->error(400, $verdict, 'That was quick. Wait a moment and send again.', ['retry_after' => $wait], ['Retry-After' => (string) $wait]),
+                    FormStamp::EXPIRED => $this->error(400, $verdict, 'This form has expired. Reload the page and send again.'),
+                    default => $this->error(400, $verdict, 'This form could not be checked. Reload the page and send again.'),
+                };
+
+                return $trace->stop('stamp', $response);
+            }
+        }
+        $trace->pass('stamp');
+
+        if ($idempotencyHeader !== null) {
+            $input['idempotency_key'] = trim($idempotencyHeader, " \t\""); // RFC 8941 sf-string quotes are optional here
+        }
         [$clean, $errors] = Validator::validate($input);
         if ($errors !== []) {
-            return new Response(422, ['ok' => false, 'error' => 'validation', 'message' => 'Some fields need attention.', 'fields' => $errors]);
+            return $trace->stop('validate', new Response(422, ['ok' => false, 'error' => 'validation', 'message' => 'Some fields need attention.', 'fields' => $errors]));
         }
+        $trace->pass('validate');
 
-        $ipHash = $this->hash('ip', $ip);
-        $retryAfter = $this->limiter->hit('ip:' . $ipHash, (int) $this->config['rate_limit_max'], (int) $this->config['rate_limit_window']);
-        if ($retryAfter !== null) {
-            return new Response(429, [
-                'ok' => false,
-                'error' => 'rate_limited',
-                'message' => 'Too many messages from this connection. Try again later.',
-                'retry_after' => $retryAfter,
-            ], ['Retry-After' => (string) $retryAfter]);
+        $blocked = (new RateLimiter($this->pdo, $this->clock))->hit([
+            ['bucket' => 'ip:' . $this->hash('ip', $ip), 'max' => $this->config->ipLimit, 'window' => $this->config->ipWindow],
+            ['bucket' => 'email:' . $this->hash('email', self::emailBucket($clean['email'])), 'max' => $this->config->emailLimit, 'window' => $this->config->emailWindow],
+        ]);
+        if ($blocked !== null) {
+            return $trace->stop('rate_limit', $this->error(429, 'rate_limited', 'Too many messages. Try again later.', [
+                'limit' => $blocked['rule'],
+                'retry_after' => $blocked['retry_after'],
+            ], ['Retry-After' => (string) $blocked['retry_after']]), $blocked['rule']);
         }
+        $trace->pass('rate_limit');
 
-        // Tokens are single-use: remember every token we have seen, whatever the verdict.
-        if (!$this->claimToken($clean['token'])) {
-            return $this->error(409, 'duplicate', 'This verification token was already used. Complete the check again.', ['reason' => 'token_reused']);
+        $contentHash = hash('sha256', implode("\0", [mb_strtolower($clean['email']), $clean['name'], $clean['subject'], $clean['message']]));
+        $explicitKey = $clean['idempotency_key'] ?? null;
+        if ($explicitKey !== null && ($replay = $this->replay($explicitKey, $contentHash)) !== null) {
+            return $trace->stop('idempotency', $replay, $replay->status === 422 ? 'idempotency_key_reused' : 'replay');
         }
+        $trace->pass('idempotency');
 
-        $verdict = $this->verifier->verify($clean['token'], $ip);
-        if ($verdict->isSpentToken()) {
-            return $this->error(409, 'duplicate', 'This verification token was already used. Complete the check again.', ['reason' => 'token_reused']);
+        // Tokens are single-use whatever the verdict: claim before asking Cloudflare, so a
+        // replay racing a slow siteverify call cannot slip through.
+        if (!$this->claimOnce('token', $clean['token'], $this->config->tokenTtl)) {
+            return $trace->stop('token', $this->error(409, 'token_reused', 'This verification token was already used. Complete the check again.'));
         }
+        $trace->pass('token');
+
+        $verdict = $this->verifier->verify($clean['token'], $ip !== '' ? $ip : null);
         if (!$verdict->success) {
-            return $this->error(403, 'verification_failed', 'Verification failed. Complete the check again.');
+            $response = match (true) {
+                $verdict->isSpentToken() => $this->error(409, 'token_reused', 'This verification token was already used. Complete the check again.'),
+                $verdict->isUnavailable() => $this->error(503, 'verification_unavailable', 'Verification is unavailable right now. Try again in a minute.', [], ['Retry-After' => '30']),
+                default => $this->error(403, 'verification_failed', 'Verification failed. Complete the check again.'),
+            };
+
+            return $trace->stop('siteverify', $response, implode(',', $verdict->errorCodes));
         }
+        $trace->pass('siteverify');
 
-        $contentHash = hash('sha256', implode("\n", [
-            mb_strtolower($clean['email']), $clean['name'], $clean['subject'], $clean['message'],
-        ]));
-        $explicitKey = isset($clean['idempotency_key']);
-        $key = $clean['idempotency_key'] ?? 'c-' . substr($contentHash, 0, 40);
-
-        $existing = $this->find('SELECT * FROM submissions WHERE idempotency_key = ?', [$key]);
-        if ($existing !== null) {
-            if (!hash_equals($existing['content_hash'], $contentHash)) {
-                return $this->error(409, 'idempotency_conflict', 'This idempotency key belongs to a different message.');
-            }
-            if ($existing['status'] === 'delivered') {
-                return $explicitKey
-                    ? new Response(200, ['ok' => true, 'status' => 'already_delivered', 'idempotency_key' => $key, 'message' => 'This message was already delivered. Nothing was sent again.'])
-                    : $this->error(409, 'duplicate', 'This message was already sent.', ['reason' => 'content_duplicate']);
-            }
-            if ($existing['status'] === 'sending') {
-                return $this->error(409, 'in_progress', 'This message is being delivered right now.');
-            }
-
-            return $this->deliver($key, $clean);
+        $twin = $this->pdo->prepare('SELECT 1 FROM submissions WHERE content_hash = ? AND created_at > ? LIMIT 1');
+        $twin->execute([$contentHash, $now - $this->config->duplicateWindow]);
+        if ($twin->fetchColumn() !== false) {
+            return $trace->stop('duplicate', $this->error(409, 'content_duplicate', 'This message was already sent.'));
         }
+        $trace->pass('duplicate');
 
-        $twin = $this->find(
-            'SELECT idempotency_key FROM submissions WHERE content_hash = ? AND created_at > ? LIMIT 1',
-            [$contentHash, $this->clock->now() - (int) $this->config['duplicate_window']],
-        );
-        if ($twin !== null) {
-            return $this->error(409, 'duplicate', 'This message was already sent.', ['reason' => 'content_duplicate']);
-        }
-
-        $now = $this->clock->now();
-        $this->pdo->prepare(
-            'INSERT INTO submissions (idempotency_key, content_hash, status, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        )->execute([$key, $contentHash, 'pending', json_encode($clean, JSON_UNESCAPED_UNICODE), $now, $now]);
-
-        return $this->deliver($key, $clean);
-    }
-
-    /** One delivery attempt. The pending -> sending claim stops two requests sending the same message. */
-    private function deliver(string $key, array $clean): Response
-    {
-        $claim = $this->pdo->prepare("UPDATE submissions SET status = 'sending', attempts = attempts + 1, updated_at = ? WHERE idempotency_key = ? AND status = 'pending'");
-        $claim->execute([$this->clock->now(), $key]);
-        if ($claim->rowCount() !== 1) {
-            return $this->error(409, 'in_progress', 'This message is being delivered right now.');
-        }
-
-        $id = 'msg-' . substr(hash('sha256', $key), 0, 24);
-        $subject = $clean['subject'] !== '' ? $clean['subject'] : 'New contact form message';
-        $message = new Message(
-            $id,
-            (string) $this->config['mail_to'],
-            (string) $this->config['mail_from'],
-            $clean['email'],
-            '[Contact] ' . $subject,
-            "From: {$clean['name']} <{$clean['email']}>\n\n{$clean['message']}\n",
-        );
-
+        $id = 'sub_' . bin2hex(random_bytes(12));
+        $key = $explicitKey ?? 'auto-' . bin2hex(random_bytes(8));
+        $response = $this->accepted($id, $key);
         try {
-            $this->transport->send($message);
-        } catch (DeliveryFailed) {
-            $this->pdo->prepare("UPDATE submissions SET status = 'pending', updated_at = ? WHERE idempotency_key = ?")
-                ->execute([$this->clock->now(), $key]);
-
-            return $this->error(502, 'delivery_failed', 'Your message is saved but could not be delivered. Retry to send it once.', [
-                'status' => 'pending',
-                'idempotency_key' => $key,
-                'retryable' => true,
-            ]);
+            $this->store($id, $key, $contentHash, $clean, $response, $now);
+        } catch (\PDOException $e) {
+            // Two requests with the same new key raced past the replay check; the loser replays the winner.
+            if ($explicitKey !== null && str_contains($e->getMessage(), 'UNIQUE') && ($replay = $this->replay($explicitKey, $contentHash)) !== null) {
+                return $trace->stop('enqueue', $replay, 'replay');
+            }
+            throw $e;
         }
 
-        $this->pdo->prepare("UPDATE submissions SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE idempotency_key = ?")
-            ->execute([$this->clock->now(), $this->clock->now(), $key]);
-
-        return new Response(200, ['ok' => true, 'status' => 'delivered', 'id' => $id, 'idempotency_key' => $key, 'message' => 'Message sent.']);
+        return $trace->stop('enqueue', $response, count($this->config->channels) . ' jobs');
     }
 
-    private function claimToken(string $token): bool
+    /** Stored response for a known key, 422 when the key belongs to other content, null when new. */
+    private function replay(string $key, string $contentHash): ?Response
+    {
+        $stmt = $this->pdo->prepare('SELECT content_hash, response FROM submissions WHERE idempotency_key = ?');
+        $stmt->execute([$key]);
+        /** @var array{content_hash:string, response:string}|false $row */
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return null;
+        }
+        if (!hash_equals($row['content_hash'], $contentHash)) {
+            return $this->error(422, 'idempotency_key_reused', 'This idempotency key was already used for a different message.');
+        }
+        $body = json_decode($row['response'], true);
+        /** @var array<string,mixed> $body */
+        $body = is_array($body) ? $body : [];
+
+        return new Response(202, $body, ['Idempotent-Replayed' => 'true']);
+    }
+
+    /** @param array<string,string> $clean */
+    private function store(string $id, string $key, string $contentHash, array $clean, Response $response, int $now): void
+    {
+        unset($clean['token'], $clean['idempotency_key']);
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $this->pdo->prepare('INSERT INTO submissions (id, idempotency_key, content_hash, payload, response, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$id, $key, $contentHash, json_encode($clean, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), json_encode($response->body, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $now]);
+            $job = $this->pdo->prepare("INSERT INTO jobs (submission_id, channel, status, next_attempt_at, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?)");
+            foreach ($this->config->channelNames() as $channel) {
+                $job->execute([$id, $channel, $now, $now, $now]);
+            }
+            $this->pdo->exec('COMMIT');
+        } catch (\Throwable $e) {
+            $this->pdo->exec('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    private function accepted(string $id, string $key): Response
+    {
+        return new Response(202, [
+            'ok' => true,
+            'status' => 'accepted',
+            'submission_id' => $id,
+            'idempotency_key' => $key,
+            'deliveries' => array_map(static fn (string $c): array => ['channel' => $c, 'status' => 'queued'], $this->config->channelNames()),
+            'message' => 'Thanks, your message was received.',
+        ]);
+    }
+
+    /** Remembers a single-use value (Turnstile token, signed request id) as an HMAC; false if seen before. */
+    public function claimOnce(string $purpose, string $value, int $ttl): bool
     {
         $now = $this->clock->now();
         $this->pdo->prepare('DELETE FROM used_tokens WHERE expires_at <= ?')->execute([$now]);
         $insert = $this->pdo->prepare('INSERT OR IGNORE INTO used_tokens (token_hash, expires_at) VALUES (?, ?)');
-        $insert->execute([$this->hash('token', $token), $now + (int) $this->config['token_ttl']]);
+        $insert->execute([$this->hash($purpose, $value), $now + $ttl]);
 
         return $insert->rowCount() === 1;
     }
 
+    /** One rate bucket per mailbox: case-insensitive, and "+tag" sub-addresses share it. */
+    public static function emailBucket(string $email): string
+    {
+        $email = mb_strtolower($email);
+        $at = strrpos($email, '@');
+        if ($at === false) {
+            return $email;
+        }
+        $local = substr($email, 0, $at);
+        $plus = strpos($local, '+');
+
+        return ($plus === false || $plus === 0 ? $local : substr($local, 0, $plus)) . substr($email, $at);
+    }
+
     private function hash(string $purpose, string $value): string
     {
-        return hash_hmac('sha256', $purpose . "\0" . $value, (string) $this->config['ip_hash_key']);
+        return hash_hmac('sha256', $purpose . "\0" . $value, $this->config->hashKey);
     }
 
-    /** @return array<string,mixed>|null */
-    private function find(string $sql, array $params): ?array
+    /**
+     * @param array<string,mixed> $extra
+     * @param array<string,string> $headers
+     */
+    private function error(int $status, string $code, string $message, array $extra = [], array $headers = []): Response
     {
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
-        $row = $stmt->fetch();
-
-        return $row === false ? null : $row;
-    }
-
-    private function error(int $status, string $code, string $message, array $extra = []): Response
-    {
-        return new Response($status, ['ok' => false, 'error' => $code, 'message' => $message] + $extra);
+        return new Response($status, ['ok' => false, 'error' => $code, 'message' => $message] + $extra, $headers);
     }
 }

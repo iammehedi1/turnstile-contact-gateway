@@ -7,3 +7,4 @@
 .phpunit.cache/
 .DS_Store
 .phpunit.result.cache
+/.impeccable/

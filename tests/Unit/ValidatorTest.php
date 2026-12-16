@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ContactGateway\Tests;
+namespace ContactGateway\Tests\Unit;
 
 use ContactGateway\Validator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -42,6 +42,7 @@ final class ValidatorTest extends TestCase
         yield 'bad idempotency key' => [['idempotency_key' => 'short'], 'idempotency_key'];
     }
 
+    /** @param array<string,mixed> $override */
     #[DataProvider('invalidInputs')]
     public function testInvalidInputIsReportedPerField(array $override, string $field): void
     {

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ContactGateway\Tests;
+namespace ContactGateway\Tests\Support;
 
 use ContactGateway\Clock;
 

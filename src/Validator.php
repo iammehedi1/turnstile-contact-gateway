@@ -38,25 +38,25 @@ final class Validator
             if (!mb_check_encoding($value, 'UTF-8')) {
                 $errors[$field] = 'Must be valid UTF-8 text.';
             } elseif ($length === 0 && $min > 0) {
-                $errors[$field] = self::REQUIRED[$field];
+                $errors[$field] = self::REQUIRED[$field] ?? 'This field is required.';
             } elseif ($length < $min) {
                 $errors[$field] = "Use at least $min characters.";
             } elseif ($length > $max) {
                 $errors[$field] = "Use $max characters or fewer.";
-            } elseif ($field === 'message' ? preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value) : preg_match('/[\x00-\x1F\x7F]/', $value)) {
+            } elseif (preg_match($field === 'message' ? '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/' : '/[\x00-\x1F\x7F]/', $value) === 1) {
                 // Single-line fields reject CR/LF, which also blocks header injection in the mail.
                 $errors[$field] = $field === 'message' ? 'Remove control characters.' : 'Use a single line without control characters.';
             }
             $clean[$field] = $value;
         }
 
-        if (!isset($errors['email']) && filter_var($clean['email'], FILTER_VALIDATE_EMAIL) === false) {
+        if (!isset($errors['email']) && filter_var($clean['email'] ?? '', FILTER_VALIDATE_EMAIL) === false) {
             $errors['email'] = 'Enter an email address like name@example.com.';
         }
 
         $key = $input['idempotency_key'] ?? null;
         if ($key !== null && $key !== '') {
-            if (!is_string($key) || !preg_match('/^[A-Za-z0-9_-]{16,64}$/', $key)) {
+            if (!is_string($key) || preg_match('/^[A-Za-z0-9_-]{16,64}$/', $key) !== 1) {
                 $errors['idempotency_key'] = 'Use 16-64 letters, digits, dashes or underscores.';
             } else {
                 $clean['idempotency_key'] = $key;

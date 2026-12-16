@@ -1,0 +1,9 @@
+# Production code at the strictest level (max + strict-rules + phpunit extension).
+# Tests are analysed separately at level 6 (phpstan-tests.neon): PHPUnit assertions
+# on decoded JSON are mixed by nature, and casting every one would only add noise.
+parameters:
+    level: max
+    paths:
+        - src
+        - public
+        - bin/gateway

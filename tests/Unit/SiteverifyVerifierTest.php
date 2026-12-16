@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ContactGateway\Tests;
+namespace ContactGateway\Tests\Unit;
 
 use ContactGateway\Verification\SiteverifyVerifier;
 use PHPUnit\Framework\TestCase;

@@ -19,4 +19,10 @@ final class VerificationResult
     {
         return in_array('timeout-or-duplicate', $this->errorCodes, true);
     }
+
+    /** Our own code for "siteverify could not be reached or answered garbage" (fail closed, but retryable). */
+    public function isUnavailable(): bool
+    {
+        return in_array('verifier-unavailable', $this->errorCodes, true);
+    }
 }

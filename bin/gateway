@@ -1,0 +1,22 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use ContactGateway\App;
+use ContactGateway\Cli\Console;
+
+$root = dirname(__DIR__);
+require "$root/vendor/autoload.php";
+
+$argv = array_values(array_filter(array_slice(is_array($_SERVER['argv'] ?? null) ? $_SERVER['argv'] : [], 1), 'is_string'));
+if (in_array($argv[0] ?? '--help', ['--help', '-h', 'help'], true)) {
+    fwrite(STDOUT, Console::USAGE . "\n");
+    exit(0);
+}
+try {
+    exit((new Console(new App(App::configFromEnvironment($root))))->run($argv));
+} catch (InvalidArgumentException $e) {
+    fwrite(STDERR, 'Config error: ' . $e->getMessage() . "\n");
+    exit(1);
+}

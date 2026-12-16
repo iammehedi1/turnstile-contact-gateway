@@ -1,0 +1,7 @@
+# Tests and the WordPress plugin source checks run at level 6; see phpstan.neon for why.
+parameters:
+    level: 6
+    paths:
+        - tests
+    excludePaths:
+        - tests/e2e
