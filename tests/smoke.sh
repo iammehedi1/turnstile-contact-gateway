@@ -14,7 +14,7 @@ cat > "$WORK/config.php" <<PHP
 \$c = require '$(pwd)/config.example.php';
 \$c['database'] = '$WORK/gateway.sqlite';
 \$c['mail_sink'] = '$WORK/sink';
-\$c['min_fill_seconds'] = 1;
+\$c['min_fill_seconds'] = 3; // whole seconds: 1 let a stamp issued at x.99 pass at x+1.01
 \$c['allowed_origins'] = ['https://www.example.com'];
 \$c['ops_token'] = 'smoke-ops-token';
 // Every request past validation counts, replays included: 5 from ada@, 7 from this IP.
@@ -53,7 +53,7 @@ check "health"                          200 "$BASE/api/health"
 check "form stamp"                      200 "$BASE/api/form-stamp"
 STAMP=$(stamp)
 check "too fast (stamp just issued)"    400 -H 'Content-Type: application/json' --data "$(msg 'Hello from the smoke test.' tok-0)" "$BASE/api/contact"
-sleep 1.2
+sleep 3.2
 KEY=smoke-key-0123456789
 check "accepted (202)"                  202 -H 'Content-Type: application/json' -H "Idempotency-Key: $KEY" --data "$(msg 'Hello from the smoke test.' tok-1)" "$BASE/api/contact"
 sleep 0.3
