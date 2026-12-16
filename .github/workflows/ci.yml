@@ -61,7 +61,7 @@ jobs:
           vendor/bin/phpunit --log-junit evidence/junit.xml --coverage-clover evidence/clover.xml --coverage-text=evidence/coverage.txt
           sed -n '1,12p' evidence/coverage.txt
       - name: Mutation testing (Infection)
-        run: vendor/bin/infection --no-progress --logger-github=false
+        run: vendor/bin/infection --no-progress --logger-github=false --min-msi=72
       - name: OpenAPI lint (Redocly)
         run: npm run -s lint:openapi
       - name: Browser simulator matches the PHP golden file
