@@ -5,3 +5,5 @@ parameters:
         - tests
     excludePaths:
         - tests/e2e
+    scanFiles:
+        - wordpress-plugin/contact-gateway/includes/class-cg-signer.php

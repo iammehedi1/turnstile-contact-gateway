@@ -8,7 +8,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-await page.goto(process.env.WP_URL, { waitUntil: 'networkidle' });
+await page.goto(process.env.WP_URL, { waitUntil: 'load', timeout: 60000 });
 
 await page.fill('#cg-name', 'Grace Sample');
 await page.fill('#cg-email', 'grace@example.org');

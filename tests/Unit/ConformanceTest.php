@@ -104,7 +104,6 @@ final class ConformanceTest extends TestCase
     }
 
     /**
-     * @param object{next:string} $verifier
      * @param array<string,mixed> $s
      * @return array<string,mixed>
      */
