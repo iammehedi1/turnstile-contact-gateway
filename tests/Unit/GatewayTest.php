@@ -86,6 +86,7 @@ final class GatewayTest extends TestCase
         yield 'two hours old' => [static fn (int $now): string => FormStamp::issue(TestApp::STAMP_KEY, $now - 7200), 202, ''];
         yield 'expired' => [static fn (int $now): string => FormStamp::issue(TestApp::STAMP_KEY, $now - 7201), 400, 'form_expired'];
         yield 'far future' => [static fn (int $now): string => FormStamp::issue(TestApp::STAMP_KEY, $now + 600), 400, 'form_invalid'];
+        yield 'trailing newline' => [static fn (int $now): string => FormStamp::issue(TestApp::STAMP_KEY, $now - 60) . "\n", 400, 'form_invalid'];
     }
 
     /** @param callable(int): string $stamp */

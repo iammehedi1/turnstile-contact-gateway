@@ -75,9 +75,12 @@ final class Config
         if ($maxAttempts < 1 || $backoffBase < 1 || $backoffCap < $backoffBase || $leaseSeconds < 10) {
             throw new \InvalidArgumentException('Queue settings are out of range.');
         }
+        if (preg_match('/[\r\n\0]/', $mailTo) === 1 || preg_match('/[\r\n\0]/', $mailFrom) === 1) {
+            throw new \InvalidArgumentException('mail_to and mail_from must be single-line header values.');
+        }
         $names = [];
         foreach ($channels as $channel) {
-            if (preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $channel['name']) !== 1) {
+            if (preg_match('/^[a-z][a-z0-9_-]{0,31}$/D', $channel['name']) !== 1) {
                 throw new \InvalidArgumentException("Channel name '{$channel['name']}' must match [a-z][a-z0-9_-]{0,31}.");
             }
             if (isset($names[$channel['name']])) {
@@ -90,6 +93,13 @@ final class Config
                 }
                 if (($channel['format'] ?? 'json') === 'json' && strlen($channel['secret'] ?? '') < 24) {
                     throw new \InvalidArgumentException("Webhook channel '{$channel['name']}' needs a secret of 24+ characters (whsec_... works).");
+                }
+                $secret = $channel['secret'] ?? null;
+                if (is_string($secret) && str_starts_with($secret, 'whsec_')) {
+                    $decoded = base64_decode(substr($secret, 6), true);
+                    if ($decoded === false || $decoded === '') {
+                        throw new \InvalidArgumentException("Webhook channel '{$channel['name']}' has a whsec_ secret that is not valid base64.");
+                    }
                 }
             } elseif ($channel['type'] !== 'mail') {
                 throw new \InvalidArgumentException("Channel type '{$channel['type']}' is not supported.");

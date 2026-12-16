@@ -133,6 +133,30 @@ final class CurlHttpClientTest extends TestCase
         self::assertSame([], self::hits());
     }
 
+    public function testEnvironmentProxyIsIgnoredSoThePinnedAddressIsUsed(): void
+    {
+        $keys = ['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY'];
+        $saved = [];
+        foreach ($keys as $key) {
+            $saved[$key] = getenv($key);
+            putenv($key === 'no_proxy' || $key === 'NO_PROXY' ? $key : "$key=http://127.0.0.1:1");
+        }
+        try {
+            $body = '{}';
+            $headers = ['Content-Type' => 'application/json'] + Signature::headers(self::SECRET, 'msg_proxy', time(), $body);
+            $result = $this->client()->post(self::BASE . '/ok', $headers, $body);
+            self::assertSame(200, $result->status);
+        } finally {
+            foreach ($saved as $key => $value) {
+                if ($value === false) {
+                    putenv($key);
+                } else {
+                    putenv("$key=$value");
+                }
+            }
+        }
+    }
+
     public function testEndToEndSubmissionToSignedWebhook(): void
     {
         $dir = sys_get_temp_dir() . '/tcg-e2e-' . bin2hex(random_bytes(4));

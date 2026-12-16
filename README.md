@@ -90,7 +90,7 @@ Decisions:
 
 | Check | Where | Command |
 |---|---|---|
-| PHPUnit (237 tests, failure paths, property test over backoff) | CI PHP 8.3 and 8.5, local | `vendor/bin/phpunit` |
+| PHPUnit (252 tests, failure paths, property test over backoff) | CI PHP 8.3 and 8.5, local | `vendor/bin/phpunit` |
 | API smoke on the built-in server (29 checks) | CI, local | `tests/smoke.sh` |
 | PHPStan max on `src`, 6 on tests, 8 on the plugin | CI, local | `vendor/bin/phpstan analyse` (+ `-c` the other two configs) |
 | Mutation testing | CI only (needs pcov) | `vendor/bin/infection` |

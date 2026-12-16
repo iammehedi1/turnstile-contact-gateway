@@ -224,7 +224,7 @@ final class Console
         $args = [];
         $opts = [];
         foreach ($argv as $a) {
-            if (preg_match('/^--([a-z-]+)(?:=(.*))?$/', $a, $m) === 1) {
+            if (preg_match('/^--([a-z-]+)(?:=(.*))?$/D', $a, $m) === 1) {
                 $opts[$m[1]] = $m[2] ?? '';
             } else {
                 $args[] = $a;

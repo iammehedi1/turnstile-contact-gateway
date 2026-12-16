@@ -12,6 +12,35 @@ use PHPUnit\Framework\TestCase;
 /** A v0.1.0 database (no user_version, old tables) upgrades in place and keeps its messages. */
 final class MigrationTest extends TestCase
 {
+    public function testNewerSchemaVersionIsRefusedInsteadOfDowngraded(): void
+    {
+        $dir = sys_get_temp_dir() . '/tcg-mig-newer-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0700, true);
+        $db = $dir . '/gateway.sqlite';
+        $old = new PDO('sqlite:' . $db);
+        $old->exec('PRAGMA user_version = 3');
+        $old->exec('CREATE TABLE future (id INTEGER PRIMARY KEY)');
+        unset($old);
+
+        try {
+            try {
+                Database::connect($db);
+                self::fail('a newer schema must not be opened by older code');
+            } catch (\RuntimeException $e) {
+                self::assertStringContainsString('newer than this code supports', $e->getMessage());
+            }
+            $check = new PDO('sqlite:' . $db);
+            self::assertSame(3, Database::version($check));
+            unset($check);
+        } finally {
+            $files = glob($dir . '/*');
+            if ($files !== false) {
+                array_map('unlink', $files);
+            }
+            @rmdir($dir);
+        }
+    }
+
     public function testV01DatabaseUpgradesAndPendingMessagesGetDelivered(): void
     {
         $dir = sys_get_temp_dir() . '/tcg-mig-' . bin2hex(random_bytes(6));

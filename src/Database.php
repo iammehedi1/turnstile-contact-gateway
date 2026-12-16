@@ -43,13 +43,18 @@ final class Database
         $pdo->exec('BEGIN IMMEDIATE');
         try {
             $version = self::version($pdo);
+            if ($version > self::SCHEMA_VERSION) {
+                throw new \RuntimeException("Database schema version $version is newer than this code supports (" . self::SCHEMA_VERSION . ').');
+            }
             if ($version < 1) {
                 self::v1($pdo);
             }
             if ($version < 2) {
                 self::v2($pdo);
             }
-            $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
+            if ($version < self::SCHEMA_VERSION) {
+                $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
+            }
             $pdo->exec('COMMIT');
         } catch (\Throwable $e) {
             $pdo->exec('ROLLBACK');

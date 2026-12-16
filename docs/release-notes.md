@@ -1,5 +1,36 @@
 # Release notes
 
+## Unreleased: audit hardening fixes
+
+Confirmed defects from an audit pass, each with a regression test.
+
+### Fixes
+
+- Parser regexes ended with `$` without the `D` modifier, so PHP accepted a trailing newline. Fixed for the idempotency key, form stamp, webhook timestamp, channel name and CLI option parser.
+- Signed requests whose body was truncated at `max_body_bytes + 1` by `Request::fromGlobals()` failed signature verification and returned 401 instead of 413. Oversized bodies now stop at the size check first.
+- JSON request bodies are decoded as objects, so an empty array `[]` is rejected as `bad_json` instead of being treated as an empty object.
+- Inbound webhook-id replay claims lasted `2 * signature_tolerance` seconds, exactly the last second a future-dated signature can still verify. Claims now last one second longer.
+- `Database::migrate()` overwrote `PRAGMA user_version` when opening a database from a newer schema. It now refuses newer schema versions instead of downgrading the marker.
+- Queue state updates from a worker whose lease expired could overwrite another worker's delivered/queued/dead outcome. Updates are now fenced on the claimed status and attempt number.
+- curl could honour `http_proxy`/`https_proxy` environment variables and bypass the `CURLOPT_RESOLVE` address pinning. Proxy use is disabled for outbound webhooks.
+- `Retry-After` HTTP-date parsing accepted normalised invalid dates and mismatched weekdays; those now return null.
+- Config validation now rejects malformed `whsec_` webhook secrets and CR/LF/NUL in `mail_to`/`mail_from` at startup.
+
+### Checks run locally (macOS, PHP 8.6.0, Node 24.24.0, Playwright 1.65)
+
+- `vendor/bin/phpunit`: 252 tests, 80692 assertions, OK.
+- `vendor/bin/phpstan analyse` with `phpstan.neon` and `phpstan-tests.neon`: no errors. `phpstan-wordpress.neon`: no errors with `--memory-limit=512M`.
+- `npm run -s lint:openapi`: valid.
+- `./tests/smoke.sh`: 29 passed, fail=0.
+- `npm run -s conformance`: 160/160 checks match the PHP golden file.
+- `npm run -s e2e` against a local static server on 127.0.0.1:10901: 26 checks passed.
+
+### Not verified locally
+
+- Infection mutation testing (no coverage driver locally; CI only).
+- WordPress plugin against real WordPress (Docker not available locally).
+- GitHub Actions and the deployed Pages URL.
+
 ## Unreleased: Pages demo on the v0.2 simulator
 
 The GitHub Pages demo now runs on `web/sim/gateway.js`, the same simulator checked against the PHP golden file.

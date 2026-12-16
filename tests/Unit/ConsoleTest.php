@@ -79,6 +79,14 @@ final class ConsoleTest extends TestCase
         self::assertStringContainsString('dlq:replay', $help);
     }
 
+    public function testAnArgumentWithATrailingNewlineIsNotParsedAsAnOption(): void
+    {
+        [$code, $out] = $this->cli('queue:stats', "--json\n");
+
+        self::assertSame(0, $code);
+        self::assertStringStartsWith('queued', $out);
+    }
+
     public function testGcKeepsUndeliveredSubmissionsAndDropsOldDeliveredOnes(): void
     {
         $this->t->http->then(new HttpResult(410));

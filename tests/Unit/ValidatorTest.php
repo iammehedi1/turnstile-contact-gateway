@@ -40,6 +40,7 @@ final class ValidatorTest extends TestCase
         yield 'array instead of text' => [['message' => ['x']], 'message'];
         yield 'long token' => [['token' => str_repeat('a', 2049)], 'token'];
         yield 'bad idempotency key' => [['idempotency_key' => 'short'], 'idempotency_key'];
+        yield 'idempotency key with trailing newline' => [['idempotency_key' => "abcdefghijklmnop\n"], 'idempotency_key'];
     }
 
     /** @param array<string,mixed> $override */

@@ -34,9 +34,13 @@ final class ConfigTest extends TestCase
         yield 'wrong type' => [['ip_limit' => 'five'], 'wrong type'];
         yield 'duplicate channel' => [['channels' => [['type' => 'mail', 'name' => 'a'], ['type' => 'mail', 'name' => 'a']]], 'used twice'];
         yield 'bad channel name' => [['channels' => [['type' => 'mail', 'name' => 'Bad Name']]], 'must match'];
+        yield 'channel name with trailing newline' => [['channels' => [['type' => 'mail', 'name' => "mail\n"]]], 'must match'];
         yield 'webhook without url' => [['channels' => [['type' => 'webhook', 'name' => 'w', 'secret' => str_repeat('s', 24)]]], 'needs a url'];
         yield 'json webhook without secret' => [['channels' => [['type' => 'webhook', 'name' => 'w', 'url' => 'https://example.com']]], 'needs a secret'];
+        yield 'malformed whsec secret' => [['channels' => [['type' => 'webhook', 'name' => 'w', 'url' => 'https://example.com', 'secret' => 'whsec_!!!not-base64-at-all!!!']]], 'not valid base64'];
         yield 'unknown channel type' => [['channels' => [['type' => 'sms', 'name' => 'w']]], 'not supported'];
+        yield 'mail_from header injection' => [['mail_from' => "Gateway <gateway@example.com>\r\nBcc: list@example.com"], 'single-line'];
+        yield 'mail_to header injection' => [['mail_to' => "inbox@example.com\r\nBcc: list@example.com"], 'single-line'];
     }
 
     /** @param array<string,mixed> $override */

@@ -56,7 +56,7 @@ final class Validator
 
         $key = $input['idempotency_key'] ?? null;
         if ($key !== null && $key !== '') {
-            if (!is_string($key) || preg_match('/^[A-Za-z0-9_-]{16,64}$/', $key) !== 1) {
+            if (!is_string($key) || preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $key) !== 1) {
                 $errors['idempotency_key'] = 'Use 16-64 letters, digits, dashes or underscores.';
             } else {
                 $clean['idempotency_key'] = $key;

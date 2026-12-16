@@ -37,7 +37,7 @@ final class Signature
      */
     public static function verify(string $secret, string $id, string $timestamp, string $signatures, string $body, int $now, int $tolerance): bool
     {
-        if ($id === '' || strlen($id) > 256 || preg_match('/^\d{1,12}$/', $timestamp) !== 1) {
+        if ($id === '' || strlen($id) > 256 || preg_match('/^\d{1,12}$/D', $timestamp) !== 1) {
             return false;
         }
         if (abs($now - (int) $timestamp) > $tolerance) {

@@ -66,20 +66,20 @@ final class Queue
 
     public function delivered(Job $job, int $now): void
     {
-        $this->pdo->prepare("UPDATE jobs SET status = 'delivered', locked_until = NULL, last_error = NULL, delivered_at = ?, updated_at = ? WHERE id = ?")
-            ->execute([$now, $now, $job->id]);
+        $this->pdo->prepare("UPDATE jobs SET status = 'delivered', locked_until = NULL, last_error = NULL, delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'delivering' AND attempts = ?")
+            ->execute([$now, $now, $job->id, $job->attempts]);
     }
 
     public function retry(Job $job, int $now, int $nextAttemptAt, string $error): void
     {
-        $this->pdo->prepare("UPDATE jobs SET status = 'queued', locked_until = NULL, next_attempt_at = ?, last_error = ?, updated_at = ? WHERE id = ?")
-            ->execute([$nextAttemptAt, $error, $now, $job->id]);
+        $this->pdo->prepare("UPDATE jobs SET status = 'queued', locked_until = NULL, next_attempt_at = ?, last_error = ?, updated_at = ? WHERE id = ? AND status = 'delivering' AND attempts = ?")
+            ->execute([$nextAttemptAt, $error, $now, $job->id, $job->attempts]);
     }
 
     public function dead(Job $job, int $now, string $error): void
     {
-        $this->pdo->prepare("UPDATE jobs SET status = 'dead', locked_until = NULL, last_error = ?, updated_at = ? WHERE id = ?")
-            ->execute([$error, $now, $job->id]);
+        $this->pdo->prepare("UPDATE jobs SET status = 'dead', locked_until = NULL, last_error = ?, updated_at = ? WHERE id = ? AND status = 'delivering' AND attempts = ?")
+            ->execute([$error, $now, $job->id, $job->attempts]);
     }
 
     public function logAttempt(Job $job, int $startedAt, int $durationMs, string $outcome, ?int $httpStatus, ?string $error): void

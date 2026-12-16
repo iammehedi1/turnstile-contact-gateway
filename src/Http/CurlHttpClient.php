@@ -50,6 +50,9 @@ final class CurlHttpClient implements HttpClient
             CURLOPT_HTTPHEADER => $lines,
             CURLOPT_USERAGENT => $this->userAgent,
             CURLOPT_FOLLOWLOCATION => false,
+            // Never route through an environment proxy: it would re-resolve the host and defeat the pinned address.
+            CURLOPT_PROXY => '',
+            CURLOPT_NOPROXY => '*',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_CONNECTTIMEOUT => $this->connectTimeout,
             CURLOPT_TIMEOUT => $this->timeout,

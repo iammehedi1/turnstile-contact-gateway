@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ContactGateway\Tests\Unit;
 
+use ContactGateway\Http\Request;
 use ContactGateway\Security\FormStamp;
 use ContactGateway\Security\Signature;
 use ContactGateway\Tests\Support\TestApp;
@@ -92,6 +93,7 @@ final class KernelTest extends TestCase
     {
         yield 'broken json' => ['application/json', '{not json', 400, 'bad_json'];
         yield 'json array' => ['application/json', '["a","b"]', 400, 'bad_json'];
+        yield 'empty json array' => ['application/json', '[]', 400, 'bad_json'];
         yield 'json scalar' => ['application/json', '"text"', 400, 'bad_json'];
         yield 'too deep' => ['application/json', '{"a":{"b":{"c":{"d":{"e":1}}}}}', 400, 'bad_json'];
         yield 'text/plain' => ['text/plain', 'name=Ada', 415, 'unsupported_media_type'];
@@ -222,6 +224,30 @@ final class KernelTest extends TestCase
         $again = $this->t->http('POST', '/api/contact', $body, $headers);
         self::assertSame(401, $again->status);
         self::assertStringContainsString('already received', (string) $again->body['message']);
+    }
+
+    public function testSignedRequestReplayIsRefusedAtTheToleranceBoundary(): void
+    {
+        [$body, $headers] = $this->signed($this->pluginPayload(), $this->t->clock->now() + 300, id: 'req_boundary_0001');
+
+        self::assertSame(202, $this->t->http('POST', '/api/contact', $body, $headers)->status);
+        $this->t->clock->advance(600);
+        $again = $this->t->http('POST', '/api/contact', $body, $headers);
+        self::assertSame(401, $again->status, 'the timestamp is still at the tolerance edge but webhook-id must stay claimed');
+        self::assertStringContainsString('already received', (string) $again->body['message']);
+    }
+
+    public function testOversizedSignedRequestIs413EvenWhenTheBodyWasTruncatedForBuffering(): void
+    {
+        $body = $this->json($this->pluginPayload(['pad' => str_repeat('x', 20000)]));
+        $headers = ['Content-Type' => 'application/json'] + Signature::headers(TestApp::INBOUND_SECRET, 'req_oversized_0001', $this->t->clock->now(), $body);
+        $truncated = substr($body, 0, $this->t->app->config->maxBodyBytes + 1);
+        $request = new Request('POST', '/api/contact', $headers, $truncated, TestApp::IP);
+
+        $r = $this->t->kernel()->handle($request);
+        self::assertSame(413, $r->status);
+        self::assertSame('payload_too_large', $r->body['error']);
+        self::assertSame('size:payload_too_large', $r->traceString());
     }
 
     public function testSignedRequestsAreRefusedWhenNoSecretIsConfigured(): void

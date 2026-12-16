@@ -216,6 +216,28 @@ final class QueueWorkerTest extends TestCase
         self::assertSame('worker lost the lease on the final attempt', $this->lastJob($t)['last_error']);
     }
 
+    public function testAStaleWorkerCannotOverwriteAnotherWorkersOutcome(): void
+    {
+        $t = $this->apps[] = new TestApp(['lease_seconds' => 60]);
+        $t->submit($t->payload());
+        $queue = $t->app->queue;
+
+        $first = $queue->claim($t->clock->now(), 10, 60, 8);
+        self::assertCount(1, $first);
+        $t->clock->advance(61);
+        $second = $queue->claim($t->clock->now(), 10, 60, 8);
+        self::assertCount(1, $second);
+
+        $queue->delivered($second[0], $t->clock->now());
+        $queue->retry($first[0], $t->clock->now(), $t->clock->now() + 30, 'stale worker error');
+        $queue->dead($first[0], $t->clock->now(), 'stale worker dead');
+
+        self::assertSame('delivered', $t->jobStatus());
+        $job = $this->lastJob($t);
+        self::assertNull($job['last_error']);
+        self::assertSame(2, (int) $job['attempts']);
+    }
+
     public function testRemovedChannelIsDeadLetteredNotRetried(): void
     {
         $t = $this->webhookApp();

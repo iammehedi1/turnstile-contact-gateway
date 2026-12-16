@@ -47,6 +47,8 @@ final class MessageTest extends TestCase
         yield 'padded' => [' 30 ', 30];
         yield 'http date' => ['Thu, 01 Jan 1970 00:10:00 GMT', 600];
         yield 'date in the past' => ['Thu, 01 Jan 1970 00:00:00 GMT', 0];
+        yield 'wrong weekday' => ['Mon, 01 Jan 1970 00:10:00 GMT', null];
+        yield 'invalid calendar date' => ['Thu, 32 Jan 1970 00:10:00 GMT', null];
         yield 'garbage' => ['soon', null];
         yield 'negative' => ['-5', null];
         yield 'relative words' => ['tomorrow', null];

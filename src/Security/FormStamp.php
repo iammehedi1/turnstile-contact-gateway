@@ -30,7 +30,7 @@ final class FormStamp
     /** @return array{0: string, 1: int} [verdict, seconds until the stamp becomes valid] */
     public static function check(string $stamp, string $key, int $now, int $minSeconds, int $maxAge): array
     {
-        if (preg_match('/^v1\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/', $stamp, $m) !== 1) {
+        if (preg_match('/^v1\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/D', $stamp, $m) !== 1) {
             return [self::INVALID, 0];
         }
         $expected = self::b64url(hash_hmac('sha256', 'v1.' . $m[1], $key, true));

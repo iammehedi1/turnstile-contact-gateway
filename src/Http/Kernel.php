@@ -78,6 +78,11 @@ final class Kernel
 
         $signed = false;
         $ip = $this->clientIp($request);
+        // Request::fromGlobals() reads at most maxBody+1 bytes, so an oversized signed body is
+        // already truncated and could never pass signature verification. Size wins first: 413.
+        if (strlen($request->body) > $this->config->maxBodyBytes) {
+            return $this->gateway->submit([], $ip, strlen($request->body));
+        }
         $signature = $request->header('webhook-signature');
         if ($signature !== null || $request->header('webhook-id') !== null) {
             if ($this->config->inboundSecret === '' || !Signature::verify(
@@ -91,24 +96,22 @@ final class Kernel
             )) {
                 return self::error(401, 'bad_signature', 'The request signature is missing, stale or wrong.');
             }
-            if (!$this->gateway->claimOnce('sig', (string) $request->header('webhook-id'), 2 * $this->config->signatureTolerance)) {
+            if (!$this->gateway->claimOnce('sig', (string) $request->header('webhook-id'), 2 * $this->config->signatureTolerance + 1)) {
                 return self::error(401, 'bad_signature', 'This signed request was already received.');
             }
             $signed = true;
         }
 
         $type = strtolower(trim(explode(';', $request->header('content-type') ?? '')[0]));
-        $tooLarge = strlen($request->body) > $this->config->maxBodyBytes;
         if ($type === 'application/json') {
-            $input = $tooLarge ? [] : json_decode($request->body, true, 4);
-            if (!is_array($input) || array_is_list($input) && $input !== []) {
+            $decoded = json_decode($request->body, false, 4);
+            if (!$decoded instanceof \stdClass) {
                 return self::error(400, 'bad_json', 'Send a JSON object.');
             }
+            $input = (array) $decoded;
         } elseif ($type === 'application/x-www-form-urlencoded') {
             $input = [];
-            if (!$tooLarge) {
-                parse_str($request->body, $input);
-            }
+            parse_str($request->body, $input);
             if (isset($input['cf-turnstile-response']) && !isset($input['token'])) {
                 $input['token'] = $input['cf-turnstile-response'];
             }

@@ -40,6 +40,7 @@ final class SignatureTest extends TestCase
         self::assertFalse($v(now: self::TS - 301), 'too far in the future');
         self::assertTrue($v(now: self::TS + 300), 'edge of tolerance');
         self::assertFalse($v(ts: '1614265330.0'), 'non-integer timestamp');
+        self::assertFalse($v(ts: "1614265330\n"), 'trailing newline in timestamp');
         self::assertFalse($v(id: ''), 'empty id');
         self::assertFalse($v(id: str_repeat('x', 257)), 'oversized id');
         self::assertFalse($v(sig: ''), 'no signature');
