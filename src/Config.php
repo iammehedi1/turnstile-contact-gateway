@@ -62,6 +62,10 @@ final class Config
         if ($inboundSecret !== '' && strlen($inboundSecret) < 24) {
             throw new \InvalidArgumentException('inbound_secret must be at least 24 characters.');
         }
+        if (str_starts_with($inboundSecret, 'whsec_')) {
+            // The WordPress plugin uses the secret bytes as-is; a whsec_ value would be decoded on one side only.
+            throw new \InvalidArgumentException('inbound_secret is a plain shared string; do not use the whsec_ form here.');
+        }
         if (!in_array($verifier, ['fixture', 'siteverify'], true)) {
             throw new \InvalidArgumentException("verifier must be 'fixture' or 'siteverify'.");
         }

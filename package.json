@@ -2,11 +2,15 @@
   "name": "turnstile-contact-gateway",
   "private": true,
   "license": "MIT",
-  "description": "Browser walkthrough for the simulated preview",
+  "description": "Browser simulation, conformance check against the PHP golden file, and e2e walkthroughs",
   "scripts": {
+    "conformance": "node tests/conformance/sim.test.mjs",
+    "lint:openapi": "redocly lint openapi.yaml",
     "e2e": "node tests/e2e/preview.mjs"
   },
   "devDependencies": {
+    "@redocly/cli": "2.94.0",
     "playwright": "^1.65.2"
-  }
+  },
+  "type": "module"
 }

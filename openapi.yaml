@@ -28,13 +28,18 @@ servers:
     description: Local development server (php -S, see README)
 tags:
   - name: contact
+    description: Form submission and the stamp the form needs.
   - name: operations
+    description: Health and queue depth for monitoring.
 paths:
   /api/contact:
     post:
       tags: [contact]
       operationId: submitContact
       summary: Submit a contact message
+      security:
+        - {}
+        - signedRequest: []
       parameters:
         - name: Idempotency-Key
           in: header
@@ -199,6 +204,7 @@ paths:
       tags: [contact]
       operationId: preflightContact
       summary: CORS preflight
+      security: []
       responses:
         '204':
           description: Carries Access-Control-Allow-* headers only for an allowed Origin.
@@ -206,6 +212,7 @@ paths:
     get:
       tags: [contact]
       operationId: formStamp
+      security: []
       summary: Issue a signed "form rendered at" stamp
       description: >-
         Fetch when the form is shown; send back as `form_stamp`. Never cached
@@ -228,6 +235,9 @@ paths:
       tags: [operations]
       operationId: health
       summary: Liveness, and queue depth for operators
+      security:
+        - {}
+        - opsToken: []
       parameters:
         - name: Authorization
           in: header
@@ -248,6 +258,18 @@ paths:
                   queue: { $ref: '#/components/schemas/QueueStats' }
         '500': { $ref: '#/components/responses/ServerError' }
 components:
+  securitySchemes:
+    signedRequest:
+      type: apiKey
+      in: header
+      name: webhook-signature
+      description: |
+        Optional. Standard Webhooks HMAC-SHA256 over `webhook-id.webhook-timestamp.body` with the
+        shared `inbound_secret` (a plain string, not whsec_). Browsers post without it.
+    opsToken:
+      type: http
+      scheme: bearer
+      description: Optional `ops_token`; adds queue depth to the health response.
   responses:
     ServerError:
       description: Unexpected failure (details go to the server log only).

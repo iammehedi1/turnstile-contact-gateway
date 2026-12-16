@@ -1,0 +1,52 @@
+# Real WordPress + the plugin + the gateway, for CI (GitHub Actions ubuntu-latest has Docker).
+# Every credential here is a throwaway value for an ephemeral CI database.
+name: turnstile-contact-gateway
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: wp
+      MARIADB_USER: wp
+      MARIADB_PASSWORD: ci-only-not-a-secret
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      retries: 60
+
+  gateway:
+    image: php:8.3-cli
+    working_dir: /app
+    volumes:
+      - ../..:/app
+    environment:
+      CONTACT_GATEWAY_CONFIG: /app/tests/wordpress/gateway-config.php
+    command: ["php", "-S", "0.0.0.0:10910", "-t", "public", "public/router.php"]
+
+  wordpress:
+    image: wordpress:6-php8.3-apache
+    depends_on:
+      db: { condition: service_healthy }
+      gateway: { condition: service_started }
+    ports:
+      - "127.0.0.1:10920:80"
+    environment: &wpenv
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: ci-only-not-a-secret
+      WORDPRESS_DB_NAME: wp
+    volumes:
+      - wp:/var/www/html
+      - ../../wordpress-plugin/contact-gateway:/var/www/html/wp-content/plugins/contact-gateway:ro
+
+  cli:
+    image: wordpress:cli-php8.3
+    profiles: [cli]
+    user: "33:33"
+    environment: *wpenv
+    volumes:
+      - wp:/var/www/html
+      - ../../wordpress-plugin/contact-gateway:/var/www/html/wp-content/plugins/contact-gateway:ro
+
+volumes:
+  wp:

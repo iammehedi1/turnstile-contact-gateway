@@ -27,6 +27,7 @@ final class ConfigTest extends TestCase
         yield 'short hash key' => [['hash_key' => 'short'], 'hash_key'];
         yield 'short stamp key' => [['form_stamp_key' => 'short'], 'form_stamp_key'];
         yield 'short inbound secret' => [['inbound_secret' => 'short'], 'inbound_secret'];
+        yield 'whsec inbound secret' => [['inbound_secret' => 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'], 'plain shared string'];
         yield 'unknown verifier' => [['verifier' => 'none'], 'verifier'];
         yield 'unknown transport' => [['mail_transport' => 'smtp'], 'mail_transport'];
         yield 'cap below base' => [['backoff_base' => 60, 'backoff_cap' => 30], 'Queue settings'];

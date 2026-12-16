@@ -1,0 +1,597 @@
+{
+  "about": "Inputs only. expected.json is produced by the PHP implementation (UPDATE_GOLDEN=1 vendor/bin/phpunit --filter Conformance) and the browser simulator in web/sim must reproduce it exactly (node tests/conformance/sim.test.mjs).",
+  "defaults": {
+    "channels": [
+      {
+        "type": "mail",
+        "name": "mail"
+      },
+      {
+        "type": "webhook",
+        "name": "crm",
+        "url": "https://hooks.example.com/contact",
+        "format": "json",
+        "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "happy path, both channels delivered",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1"
+          }
+        },
+        {
+          "worker": {}
+        }
+      ]
+    },
+    {
+      "name": "spam friction before Turnstile",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "website": "http://spam.example"
+          }
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "stamp_age": 0
+          }
+        },
+        {
+          "submit": {
+            "token": "t3",
+            "stamp_age": 2
+          }
+        },
+        {
+          "submit": {
+            "token": "t4",
+            "stamp_age": 7201
+          }
+        },
+        {
+          "submit": {
+            "token": "t5",
+            "stamp_age": "forged"
+          }
+        },
+        {
+          "submit": {
+            "token": "t6",
+            "stamp_age": null
+          }
+        },
+        {
+          "submit": {
+            "token": "t7",
+            "stamp_age": -600
+          }
+        },
+        {
+          "submit": {
+            "token": "t8",
+            "stamp_age": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "validation",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "name": "",
+            "email": "not-an-email",
+            "message": "short"
+          }
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "subject": "Two\nlines"
+          }
+        },
+        {
+          "submit": {
+            "token": "",
+            "idempotency_key": "short"
+          }
+        },
+        {
+          "submit": {
+            "token": "t3",
+            "message": "Exactly ten"
+          }
+        }
+      ]
+    },
+    {
+      "name": "sliding window per IP, other IP unaffected",
+      "config": {
+        "ip_limit": 2,
+        "ip_window": 60,
+        "email_limit": 100
+      },
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "message": "Message number one here."
+          }
+        },
+        {
+          "advance": 10
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "message": "Message number two here."
+          }
+        },
+        {
+          "submit": {
+            "token": "t3",
+            "message": "Message number three here."
+          }
+        },
+        {
+          "submit": {
+            "token": "t4",
+            "message": "Another visitor writes.",
+            "ip": "198.51.100.7"
+          }
+        },
+        {
+          "advance": 50
+        },
+        {
+          "submit": {
+            "token": "t5",
+            "message": "Message number four here."
+          }
+        },
+        {
+          "advance": 5
+        },
+        {
+          "submit": {
+            "token": "t6",
+            "message": "Message number five here."
+          }
+        }
+      ]
+    },
+    {
+      "name": "per-mailbox limit across IPs and plus tags",
+      "config": {
+        "email_limit": 2,
+        "ip_limit": 100
+      },
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "message": "First from this mailbox.",
+            "ip": "192.0.2.1"
+          }
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "message": "Second from this mailbox.",
+            "email": "Ada+work@Example.com",
+            "ip": "192.0.2.2"
+          }
+        },
+        {
+          "submit": {
+            "token": "t3",
+            "message": "Third from this mailbox.",
+            "email": "ada+x@example.com",
+            "ip": "192.0.2.3"
+          }
+        },
+        {
+          "submit": {
+            "token": "t4",
+            "message": "A different mailbox.",
+            "email": "grace@example.org",
+            "ip": "192.0.2.3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "idempotency replay, key reuse, token reuse, duplicate content",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "idempotency_key": "client-key-0123456789"
+          }
+        },
+        {
+          "submit": {
+            "token": "t1",
+            "idempotency_key": "client-key-0123456789"
+          }
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "idempotency_key": "client-key-0123456789",
+            "message": "Changed body, same key."
+          }
+        },
+        {
+          "submit": {
+            "token": "t1",
+            "message": "Same token, new message."
+          }
+        },
+        {
+          "submit": {
+            "token": "t3"
+          }
+        },
+        {
+          "advance": 86401
+        },
+        {
+          "submit": {
+            "token": "t4"
+          }
+        }
+      ],
+      "config": {
+        "email_limit": 100
+      }
+    },
+    {
+      "name": "Turnstile verdicts",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "verdict": "fail"
+          }
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "verdict": "spent"
+          }
+        },
+        {
+          "submit": {
+            "token": "t3",
+            "verdict": "unavailable"
+          }
+        },
+        {
+          "submit": {
+            "token": "t3"
+          }
+        }
+      ],
+      "config": {
+        "email_limit": 100
+      }
+    },
+    {
+      "name": "webhook 500 twice, then 200; mail fails once",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1"
+          }
+        },
+        {
+          "worker": {
+            "crm": [
+              500
+            ],
+            "mail": [
+              "fail"
+            ]
+          }
+        },
+        {
+          "advance": 30
+        },
+        {
+          "worker": {
+            "crm": [
+              502
+            ],
+            "mail": [
+              "ok"
+            ]
+          }
+        },
+        {
+          "advance": 60
+        },
+        {
+          "worker": {
+            "crm": [
+              200
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Retry-After honoured and capped, then 410 dead-letters",
+      "config": {
+        "backoff_cap": 3600
+      },
+      "steps": [
+        {
+          "submit": {
+            "token": "t1"
+          }
+        },
+        {
+          "worker": {
+            "crm": [
+              [
+                429,
+                1800
+              ]
+            ]
+          }
+        },
+        {
+          "advance": 1800
+        },
+        {
+          "worker": {
+            "crm": [
+              [
+                503,
+                999999
+              ]
+            ]
+          }
+        },
+        {
+          "advance": 3600
+        },
+        {
+          "worker": {
+            "crm": [
+              410
+            ]
+          }
+        },
+        {
+          "replay_dead": true
+        },
+        {
+          "worker": {
+            "crm": [
+              200
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "attempts run out",
+      "config": {
+        "max_attempts": 3
+      },
+      "steps": [
+        {
+          "submit": {
+            "token": "t1"
+          }
+        },
+        {
+          "worker": {
+            "crm": [
+              503
+            ]
+          }
+        },
+        {
+          "advance": 21600
+        },
+        {
+          "worker": {
+            "crm": [
+              0
+            ]
+          }
+        },
+        {
+          "advance": 21600
+        },
+        {
+          "worker": {
+            "crm": [
+              503
+            ]
+          }
+        },
+        {
+          "advance": 21600
+        },
+        {
+          "worker": {
+            "crm": [
+              200
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "permanent failures",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "message": "Redirect target message."
+          }
+        },
+        {
+          "worker": {
+            "crm": [
+              301
+            ]
+          }
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "message": "Unauthorized target message."
+          }
+        },
+        {
+          "worker": {
+            "crm": [
+              401
+            ]
+          }
+        },
+        {
+          "submit": {
+            "token": "t3",
+            "message": "Blocked target message."
+          }
+        },
+        {
+          "worker": {
+            "crm": [
+              "blocked"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "worker crash: lease expires, job redelivered",
+      "config": {
+        "lease_seconds": 60
+      },
+      "steps": [
+        {
+          "submit": {
+            "token": "t1"
+          }
+        },
+        {
+          "crash": true
+        },
+        {
+          "worker": {}
+        },
+        {
+          "advance": 61
+        },
+        {
+          "worker": {}
+        }
+      ]
+    },
+    {
+      "name": "backoff spreads jobs that failed together",
+      "steps": [
+        {
+          "submit": {
+            "token": "t1",
+            "message": "First of three messages."
+          }
+        },
+        {
+          "submit": {
+            "token": "t2",
+            "message": "Second of three messages.",
+            "email": "grace@example.org"
+          }
+        },
+        {
+          "submit": {
+            "token": "t3",
+            "message": "Third of three messages.",
+            "email": "alan@example.net"
+          }
+        },
+        {
+          "worker": {
+            "crm": [
+              500
+            ],
+            "mail": [
+              "fail"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "addresses": [
+    "93.184.215.14",
+    "2606:4700:4700::1111",
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.31.255.255",
+    "172.32.0.1",
+    "192.168.1.1",
+    "169.254.169.254",
+    "100.100.100.200",
+    "100.128.0.1",
+    "0.0.0.0",
+    "192.0.2.1",
+    "198.18.0.1",
+    "239.1.1.1",
+    "255.255.255.255",
+    "::1",
+    "::",
+    "::127.0.0.1",
+    "::ffff:127.0.0.1",
+    "::ffff:169.254.169.254",
+    "::ffff:93.184.215.14",
+    "64:ff9b::10.0.0.1",
+    "64:ff9b::93.184.215.14",
+    "fd12:3456:789a::1",
+    "fe80::1",
+    "2001:db8::1",
+    "2001:0:4136:e378::1",
+    "2002:c0a8:101::1",
+    "ff02::1",
+    "localhost"
+  ],
+  "backoff": {
+    "jobs": [
+      1,
+      2,
+      3,
+      42,
+      1000
+    ],
+    "attempts": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      20
+    ]
+  }
+}

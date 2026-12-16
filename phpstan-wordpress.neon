@@ -1,0 +1,7 @@
+# WordPress plugin against php-stubs/wordpress-stubs.
+parameters:
+    level: 8
+    paths:
+        - wordpress-plugin/contact-gateway
+    scanFiles:
+        - vendor/php-stubs/wordpress-stubs/wordpress-stubs.php

@@ -1,0 +1,927 @@
+{
+    "scenarios": {
+        "happy path, both channels delivered": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 2,
+                    "retry": 0,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ]
+                ]
+            }
+        ],
+        "spam friction before Turnstile": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:trap"
+            },
+            {
+                "status": 400,
+                "code": "form_too_fast",
+                "trace": "size:pass honeypot:pass stamp:form_too_fast",
+                "retry_after": 3
+            },
+            {
+                "status": 400,
+                "code": "form_too_fast",
+                "trace": "size:pass honeypot:pass stamp:form_too_fast",
+                "retry_after": 1
+            },
+            {
+                "status": 400,
+                "code": "form_expired",
+                "trace": "size:pass honeypot:pass stamp:form_expired"
+            },
+            {
+                "status": 400,
+                "code": "form_invalid",
+                "trace": "size:pass honeypot:pass stamp:form_invalid"
+            },
+            {
+                "status": 400,
+                "code": "form_invalid",
+                "trace": "size:pass honeypot:pass stamp:form_invalid"
+            },
+            {
+                "status": 400,
+                "code": "form_invalid",
+                "trace": "size:pass honeypot:pass stamp:form_invalid"
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            }
+        ],
+        "validation": [
+            {
+                "status": 422,
+                "code": "validation",
+                "trace": "size:pass honeypot:pass stamp:pass validate:validation",
+                "fields": [
+                    "name",
+                    "message",
+                    "email"
+                ]
+            },
+            {
+                "status": 422,
+                "code": "validation",
+                "trace": "size:pass honeypot:pass stamp:pass validate:validation",
+                "fields": [
+                    "subject"
+                ]
+            },
+            {
+                "status": 422,
+                "code": "validation",
+                "trace": "size:pass honeypot:pass stamp:pass validate:validation",
+                "fields": [
+                    "token",
+                    "idempotency_key"
+                ]
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            }
+        ],
+        "sliding window per IP, other IP unaffected": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "now": 10
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "status": 429,
+                "code": "rate_limited",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:ip",
+                "retry_after": 50,
+                "limit": "ip"
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "now": 60
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "now": 65
+            },
+            {
+                "status": 429,
+                "code": "rate_limited",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:ip",
+                "retry_after": 5,
+                "limit": "ip"
+            }
+        ],
+        "per-mailbox limit across IPs and plus tags": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "status": 429,
+                "code": "rate_limited",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:email",
+                "retry_after": 3600,
+                "limit": "email"
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            }
+        ],
+        "idempotency replay, key reuse, token reuse, duplicate content": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:replay",
+                "replayed": "true"
+            },
+            {
+                "status": 422,
+                "code": "idempotency_key_reused",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:idempotency_key_reused"
+            },
+            {
+                "status": 409,
+                "code": "token_reused",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:token_reused"
+            },
+            {
+                "status": 409,
+                "code": "content_duplicate",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:content_duplicate"
+            },
+            {
+                "now": 86401
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            }
+        ],
+        "Turnstile verdicts": [
+            {
+                "status": 403,
+                "code": "verification_failed",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:invalid-input-response"
+            },
+            {
+                "status": 409,
+                "code": "token_reused",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:timeout-or-duplicate"
+            },
+            {
+                "status": 503,
+                "code": "verification_unavailable",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:verifier-unavailable"
+            },
+            {
+                "status": 409,
+                "code": "token_reused",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:token_reused"
+            }
+        ],
+        "webhook 500 twice, then 200; mail fails once": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 2,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "queued",
+                        1,
+                        24,
+                        "Simulated downstream failure."
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "queued",
+                        1,
+                        19,
+                        "HTTP 500"
+                    ]
+                ]
+            },
+            {
+                "now": 30
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 1,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        2,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "queued",
+                        2,
+                        58,
+                        "HTTP 502"
+                    ]
+                ]
+            },
+            {
+                "now": 90
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 0,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        2,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "delivered",
+                        3,
+                        null,
+                        null
+                    ]
+                ]
+            }
+        ],
+        "Retry-After honoured and capped, then 410 dead-letters": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 1,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "queued",
+                        1,
+                        1800,
+                        "HTTP 429"
+                    ]
+                ]
+            },
+            {
+                "now": 1800
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 1,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "queued",
+                        2,
+                        3600,
+                        "HTTP 503"
+                    ]
+                ]
+            },
+            {
+                "now": 5400
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 0,
+                    "dead": 1
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "dead",
+                        3,
+                        null,
+                        "HTTP 410"
+                    ]
+                ]
+            },
+            {
+                "requeued": 1
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 0,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ]
+                ]
+            }
+        ],
+        "attempts run out": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 1,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "queued",
+                        1,
+                        19,
+                        "HTTP 503"
+                    ]
+                ]
+            },
+            {
+                "now": 21600
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 1,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "queued",
+                        2,
+                        58,
+                        "connection timed out"
+                    ]
+                ]
+            },
+            {
+                "now": 43200
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 0,
+                    "dead": 1
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "dead",
+                        3,
+                        null,
+                        "HTTP 503 (gave up after 3 attempts)"
+                    ]
+                ]
+            },
+            {
+                "now": 64800
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 0,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "dead",
+                        3,
+                        null,
+                        "HTTP 503 (gave up after 3 attempts)"
+                    ]
+                ]
+            }
+        ],
+        "permanent failures": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 0,
+                    "dead": 1
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "dead",
+                        1,
+                        null,
+                        "HTTP 301: redirects are not followed; point the channel at the final URL"
+                    ]
+                ]
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 0,
+                    "dead": 1
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "dead",
+                        1,
+                        null,
+                        "HTTP 301: redirects are not followed; point the channel at the final URL"
+                    ],
+                    [
+                        3,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        4,
+                        "crm",
+                        "dead",
+                        1,
+                        null,
+                        "HTTP 401"
+                    ]
+                ]
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 1,
+                    "retry": 0,
+                    "dead": 1
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "dead",
+                        1,
+                        null,
+                        "HTTP 301: redirects are not followed; point the channel at the final URL"
+                    ],
+                    [
+                        3,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        4,
+                        "crm",
+                        "dead",
+                        1,
+                        null,
+                        "HTTP 401"
+                    ],
+                    [
+                        5,
+                        "mail",
+                        "delivered",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        6,
+                        "crm",
+                        "dead",
+                        1,
+                        null,
+                        "blocked by target policy: resolves to non-public address 10.0.0.5"
+                    ]
+                ]
+            }
+        ],
+        "worker crash: lease expires, job redelivered": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "claimed": 2
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 0,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivering",
+                        1,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "delivering",
+                        1,
+                        null,
+                        null
+                    ]
+                ]
+            },
+            {
+                "now": 61
+            },
+            {
+                "tally": {
+                    "delivered": 2,
+                    "retry": 0,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "delivered",
+                        2,
+                        null,
+                        null
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "delivered",
+                        2,
+                        null,
+                        null
+                    ]
+                ]
+            }
+        ],
+        "backoff spreads jobs that failed together": [
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "status": 202,
+                "code": "accepted",
+                "trace": "size:pass honeypot:pass stamp:pass validate:pass rate_limit:pass idempotency:pass token:pass siteverify:pass duplicate:pass enqueue:2 jobs"
+            },
+            {
+                "tally": {
+                    "delivered": 0,
+                    "retry": 6,
+                    "dead": 0
+                },
+                "jobs": [
+                    [
+                        1,
+                        "mail",
+                        "queued",
+                        1,
+                        24,
+                        "Simulated downstream failure."
+                    ],
+                    [
+                        2,
+                        "crm",
+                        "queued",
+                        1,
+                        19,
+                        "HTTP 500"
+                    ],
+                    [
+                        3,
+                        "mail",
+                        "queued",
+                        1,
+                        26,
+                        "Simulated downstream failure."
+                    ],
+                    [
+                        4,
+                        "crm",
+                        "queued",
+                        1,
+                        29,
+                        "HTTP 500"
+                    ],
+                    [
+                        5,
+                        "mail",
+                        "queued",
+                        1,
+                        28,
+                        "Simulated downstream failure."
+                    ],
+                    [
+                        6,
+                        "crm",
+                        "queued",
+                        1,
+                        23,
+                        "HTTP 500"
+                    ]
+                ]
+            }
+        ]
+    },
+    "addresses": {
+        "93.184.215.14": true,
+        "2606:4700:4700::1111": true,
+        "127.0.0.1": false,
+        "10.1.2.3": false,
+        "172.31.255.255": false,
+        "172.32.0.1": true,
+        "192.168.1.1": false,
+        "169.254.169.254": false,
+        "100.100.100.200": false,
+        "100.128.0.1": true,
+        "0.0.0.0": false,
+        "192.0.2.1": false,
+        "198.18.0.1": false,
+        "239.1.1.1": false,
+        "255.255.255.255": false,
+        "::1": false,
+        "::": false,
+        "::127.0.0.1": false,
+        "::ffff:127.0.0.1": false,
+        "::ffff:169.254.169.254": false,
+        "::ffff:93.184.215.14": true,
+        "64:ff9b::10.0.0.1": false,
+        "64:ff9b::93.184.215.14": true,
+        "fd12:3456:789a::1": false,
+        "fe80::1": false,
+        "2001:db8::1": false,
+        "2001:0:4136:e378::1": false,
+        "2002:c0a8:101::1": false,
+        "ff02::1": false,
+        "localhost": false
+    },
+    "backoff": {
+        "1:1": 24,
+        "1:2": 33,
+        "1:3": 67,
+        "1:4": 197,
+        "1:5": 327,
+        "1:6": 679,
+        "1:7": 1663,
+        "1:8": 2841,
+        "1:9": 6085,
+        "1:10": 10057,
+        "1:20": 11709,
+        "2:1": 19,
+        "2:2": 58,
+        "2:3": 119,
+        "2:4": 230,
+        "2:5": 314,
+        "2:6": 875,
+        "2:7": 1032,
+        "2:8": 2404,
+        "2:9": 4831,
+        "2:10": 14500,
+        "2:20": 17517,
+        "3:1": 26,
+        "3:2": 49,
+        "3:3": 92,
+        "3:4": 203,
+        "3:5": 369,
+        "3:6": 623,
+        "3:7": 1493,
+        "3:8": 3014,
+        "3:9": 6292,
+        "3:10": 12334,
+        "3:20": 17491,
+        "42:1": 29,
+        "42:2": 41,
+        "42:3": 117,
+        "42:4": 206,
+        "42:5": 473,
+        "42:6": 862,
+        "42:7": 1701,
+        "42:8": 2736,
+        "42:9": 7599,
+        "42:10": 10570,
+        "42:20": 21101,
+        "1000:1": 16,
+        "1000:2": 42,
+        "1000:3": 111,
+        "1000:4": 133,
+        "1000:5": 348,
+        "1000:6": 595,
+        "1000:7": 1269,
+        "1000:8": 2641,
+        "1000:9": 5400,
+        "1000:10": 9123,
+        "1000:20": 17572
+    }
+}

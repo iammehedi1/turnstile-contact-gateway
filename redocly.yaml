@@ -1,0 +1,6 @@
+extends:
+  - recommended
+rules:
+  # OPTIONS preflight, GET /api/form-stamp and GET /api/health have no client error of their own;
+  # wrong methods get 405 for every path, which the spec describes once in info.description.
+  operation-4xx-response: off
