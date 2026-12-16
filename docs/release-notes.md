@@ -1,5 +1,30 @@
 # Release notes
 
+## Unreleased: Pages demo on the v0.2 simulator
+
+The GitHub Pages demo now runs on `web/sim/gateway.js`, the same simulator checked against the PHP golden file.
+
+### Changes
+
+- Replaced the v0.1-only page controller with a module page (`web/index.html`, `web/app.js`) that submits through the v0.2 pipeline and shows the decision per check, the queued job per channel, the inline first attempt, delivery attempts with backoff, dead letters with replay, SSRF policy blocks, idempotent replay and conflict, and the mail sink. `web/mock.js` was removed.
+- Kept the existing CSS variables, IBM Plex fonts and visual language, and added layout and controls for keyboard use, visible focus, 44 px targets, 390 px mobile width without horizontal scroll, 4.5:1 text contrast and reduced motion.
+- Rewrote `tests/e2e/preview.mjs` for the new UI.
+
+### Checks run locally (macOS, PHP 8.6.0, Node 24.24.0, Playwright 1.65)
+
+- `vendor/bin/phpunit`: 237 tests, 80657 assertions, OK.
+- `vendor/bin/phpstan analyse` with `phpstan.neon` and `phpstan-tests.neon`: no errors. `phpstan-wordpress.neon`: no errors with `--memory-limit=512M` (the default 128M CLI limit was too low locally).
+- `npm run -s lint:openapi`: valid.
+- `./tests/smoke.sh`: 29 passed, fail=0.
+- `npm run conformance`: 160/160 checks match the PHP golden file.
+- `npm run e2e` against a local static server: 26 checks passed, including when served under the `/turnstile-contact-gateway/` subpath.
+
+### Not verified locally
+
+- Infection mutation testing (no coverage driver locally; CI only).
+- WordPress plugin against real WordPress (Docker not available locally).
+- GitHub Pages build/deploy and the deployed live URL. CI builds the site, runs the walkthrough against the locally served `/turnstile-contact-gateway/` subpath, and deploys afterwards; the live URL itself was not exercised locally.
+
 ## v0.2.0 (2026-12-16)
 
 Queue-based delivery, signed webhooks, spam friction, an OpenAPI spec, a WordPress shortcode plugin tested against real WordPress, and stricter static analysis.
@@ -15,7 +40,7 @@ Queue-based delivery, signed webhooks, spam friction, an OpenAPI spec, a WordPre
 - Inbound signed requests from the WordPress plugin, with replay protection on `webhook-id`.
 - OpenAPI 3.1 spec with a two-way contract test; Redocly lint.
 - PHPStan max on `src`, 6 on tests, 8 on the plugin; Infection mutation testing in CI.
-- `web/sim/gateway.js`: a JavaScript mirror of the pipeline, checked against a PHP golden file. The Pages page itself still runs the v0.1 mock.
+- `web/sim/gateway.js`: a JavaScript mirror of the pipeline, checked against a PHP golden file. At this release the Pages page still ran the v0.1 mock; the demo was rebuilt on this simulator in the Unreleased change above.
 
 ### Checks run locally (macOS, PHP 8.6.0, Node 23)
 
@@ -34,7 +59,7 @@ Queue-based delivery, signed webhooks, spam friction, an OpenAPI spec, a WordPre
 
 - `BASE_URL=https://iammehedi1.github.io/turnstile-contact-gateway/ node tests/e2e/preview.mjs` passed 16 checks against the live URL: desktop 1440x900, mobile 390x844 (no horizontal scroll, 44px targets), keyboard (skip link, focus rings), no off-origin requests.
 - All assets, `openapi.yaml`, `sim/gateway.js` and `evidence/summary.json` return 200.
-- `impeccable detect` on the live URL: 3 findings (two line lengths over 80 characters, one nested card) left open; the page is still the v0.1 design.
+- `impeccable detect` on the live URL: 3 findings (two line lengths over 80 characters, one nested card) left open; the page was still the v0.1 design at this release. The Pages demo rebuild is described above under Unreleased.
 
 ## v0.1.0 (2026-12-09)
 

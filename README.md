@@ -5,7 +5,7 @@ A PHP 8.3 and SQLite contact-form gateway: Turnstile verification, spam friction
 [![CI](https://github.com/iammehedi1/turnstile-contact-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/iammehedi1/turnstile-contact-gateway/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Preview:** https://iammehedi1.github.io/turnstile-contact-gateway/ (a simulated form; it still shows the v0.1 synchronous flow, see Known limits).
+**Preview:** https://iammehedi1.github.io/turnstile-contact-gateway/ (a browser simulator of the v0.2 pipeline running on `web/sim/gateway.js`: decisions per check, the SQLite queue, delivery attempts with backoff, dead letters and idempotent replay; no network requests).
 
 ## Why
 
@@ -96,6 +96,7 @@ Decisions:
 | Mutation testing | CI only (needs pcov) | `vendor/bin/infection` |
 | OpenAPI lint and two-way spec/code contract | CI, local | `npm run lint:openapi`, `OpenApiContractTest` |
 | PHP/JS simulator parity (golden file) | CI, local | `npm run conformance` |
+| Browser walkthrough of the simulator (Playwright) | CI Pages build, local | serve `web/` and run `npm run e2e` (or the built site under its subpath) |
 | Plugin against real WordPress, curl and a real Chromium | CI (Docker Compose) | `tests/wordpress/run.sh` |
 
 ## Honest comparison
@@ -106,7 +107,6 @@ Decisions:
 
 ## Known limits
 
-- **The Pages preview is not yet rebuilt for v0.2.** `web/sim/gateway.js` mirrors the v0.2 pipeline and passes the parity check, but the page still runs the v0.1 mock.
 - **SQLite means one host.** The queue and rate limits are not shared across servers.
 - **At-least-once, not exactly-once.** A worker that dies after the receiver accepted but before the row is marked delivered will send again; receivers should dedupe on `webhook-id`.
 - **No SMTP client.** Mail goes through `sendmail` or the file sink.
