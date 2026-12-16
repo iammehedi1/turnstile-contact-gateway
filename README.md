@@ -1,86 +1,123 @@
 # Turnstile Contact Gateway
 
-A self-contained PHP 8 and SQLite contact form with a JSON API. It verifies Cloudflare Turnstile tokens on the server and validates every field within fixed limits. It rate-limits per hashed IP and refuses reused tokens and duplicate messages. It also stores failed deliveries so a retry sends them exactly once.
+A PHP 8.3 and SQLite contact-form gateway: Turnstile verification, spam friction and rate limits in front, a durable delivery queue with retries, backoff, a dead-letter list and signed webhooks behind.
 
-**Preview:** https://iammehedi1.github.io/turnstile-contact-gateway/
+[![CI](https://github.com/iammehedi1/turnstile-contact-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/iammehedi1/turnstile-contact-gateway/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The preview is a **simulated** form. Verification and delivery are mocked in the browser, and the page makes no network calls. It sends no email. Demo controls let you reach every state: success, validation error, rate limit (and expiry), reused token, duplicate message, failed verification, failed delivery, and retry. The PHP service, the verifier fixtures and the mail sink run only on your machine or in CI.
+**Preview:** https://iammehedi1.github.io/turnstile-contact-gateway/ (a simulated form; it still shows the v0.1 synchronous flow, see Known limits).
 
-## Setup
+## Why
 
-Requirements: PHP 8.3+ with `pdo_sqlite` and `mbstring`, plus Composer. Node 20+ is needed only for the browser walkthrough.
+A contact form is the one public write endpoint on most brochure and WordPress sites. The usual plugin sends mail inside the request, so a slow SMTP relay or a Slack outage loses the message or makes the visitor retry and send it twice. This gateway answers `202 Accepted` once the message is safely in SQLite, then a worker delivers it to each channel with at-least-once semantics, stable delivery ids for receiver-side dedupe, and a dead-letter list an operator can replay.
+
+## Quick start
+
+Requirements: PHP 8.3+ with `pdo_sqlite`, `mbstring` and `curl`, plus Composer. Node 22 only for the browser checks.
 
 ```sh
 composer install
-cp config.example.php config.php   # optional: the example runs as-is with test keys
-php -S 127.0.0.1:10900 -t web public/router.php
+cp config.example.php config.php     # runs as-is with Cloudflare's test keys and the fixture verifier
+php -S 127.0.0.1:10900 -t public public/router.php
+bin/gateway worker                   # or rely on the inline first attempt after the response
 ```
 
-Open http://127.0.0.1:10900/. That is the same page as the preview in live mode, posting to `/api/contact`. Delivered messages land as `.eml` files in `var/mail-sink/`. The SQLite database is `var/gateway.sqlite`. Both are gitignored.
-
-`config.example.php` uses Cloudflare's documented test keys and the offline fixture verifier, so no real secret is ever needed for development. For production, set `verifier` to `siteverify`, use your real secret in the untracked `config.php`, and replace the delivery transport (see Known limits).
-
-## Tests
+Operator commands (exit codes `0` ok, `1` error, `2` usage, `3` dead letters present):
 
 ```sh
-vendor/bin/phpunit            # 32 unit tests, no network, no email
-./tests/smoke.sh              # real API on the built-in server, 127.0.0.1:10900
-npm ci && npx playwright install chromium
-python3 -m http.server 10901 --bind 127.0.0.1 -d web &
-BASE_URL=http://127.0.0.1:10901/ npm run e2e   # simulated preview walkthrough
+bin/gateway config:check --json
+bin/gateway queue:stats --fail-on-dead
+bin/gateway dlq:list
+bin/gateway dlq:replay <job-id>      # or --all
+bin/gateway gc                       # prune rate hits, claims and old submissions
 ```
 
-The PHPUnit suite (`tests/GatewayTest.php`) covers:
+## Example output
 
-- success: one `.eml` in a temporary sink, with the expected headers
-- invalid token: Cloudflare's always-fail test secret returns 403 and stores nothing
-- duplicate token: a reused token is refused with 409 without calling the verifier. This holds across a restart, because the token hashes live in SQLite.
-- "token already spent" from the verifier (test secret `3x…`)
-- duplicate content within 24 hours
-- rate limit, then expiry: an injectable `ManualClock` steps past the window. Other IPs are unaffected. Only HMAC hashes are stored.
-- downstream failure, then retry: 502 with the message stored as `pending`. A retry with the same key delivers once. A further retry answers `already_delivered` and the sink still holds one file.
-- conflicting idempotency key, message in flight, oversized payload
-- no live email path: `src/` contains no `mail()`, SMTP or socket calls
+From the real-WordPress CI job (MariaDB 11.4, `wordpress:6-php8.3-apache`, the plugin relaying to the gateway container), run 49792229747:
 
-`tests/SiteverifyVerifierTest.php` checks the real siteverify client's request fields and response handling with a stubbed HTTP call. It also checks that the client fails closed. `tests/ValidatorTest.php` covers the field limits.
+```text
+ok   too fast is enforced through the relay: 400 form_too_fast
+ok   signed relay accepted: 202 accepted sub_5b056e42c7d32f86119c4c84
+ok   Idempotency-Key replay returns the same submission (202 accepted sub_5b056e42c7d32f86119c4c84)
+ok   honeypot looks like success: 202 accepted sub_53a1132d9c88b335364c340b
+ok   token reuse caught by the gateway: 409 token_reused
+ok   gateway delivered exactly 1 message inline
+ok   wrong shared secret is refused: 401 bad_signature
+```
 
-## API
+## How it works
 
-`POST /api/contact` with JSON (or form-encoded) fields `name`, `email`, `subject` (optional), `message`, `token` (or `cf-turnstile-response`) and an optional `idempotency_key` (16-64 chars of `[A-Za-z0-9_-]`).
+```mermaid
+flowchart LR
+  B[Browser or WP plugin] -->|POST /api/contact| K[Kernel: CORS, 415, signature]
+  K --> P{Pipeline}
+  P -->|size, honeypot, form stamp, validate| R[Rate limit: IP + email sliding log]
+  R --> I[Idempotency replay]
+  I --> T[Token claim, single use]
+  T --> V[Turnstile siteverify]
+  V --> D[Duplicate content]
+  D --> Q[(SQLite: submission + one job per channel)]
+  Q -->|202 Accepted| B
+  Q --> W[Worker: lease, attempt, backoff]
+  W --> M[Mail: file sink or sendmail]
+  W --> H[Webhook: Standard Webhooks HMAC, Slack]
+  W -->|permanent or attempts exhausted| X[Dead letters: dlq:replay]
+```
 
-| Status | `error` / `status` | Meaning |
+Decisions:
+
+- **The server owns retries.** The client gets `202` once the message is durable, never a `502` asking it to retry. Delivery is at-least-once under a lease (`locked_until`); each job carries a stable `msg_` delivery id so a receiver can drop duplicates.
+- **Backoff is equal jitter with a deterministic hash** (`fnv1a32("job:attempt")`), capped at `backoff_cap`. `Retry-After` is honoured up to the cap. 408, 425, 429, 5xx and network errors retry; 3xx, other 4xx and SSRF blocks go straight to dead.
+- **Replays are checked before the token claim**, so a client that lost the response can resend with the same Idempotency-Key and token and get `Idempotent-Replayed: true`. The same key with different content is `422`.
+- **Rate limits are a sliding log per hashed IP and per hashed email**, recorded all-or-none so one rule cannot burn the other's quota. Replays count.
+- **Spam friction is cheap and silent.** A filled honeypot gets a fake `202`. A signed form stamp (`v1.<ts>.<hmac>`) enforces a minimum fill time and a maximum age; it works behind a full-page cache because the stamp comes from an uncached endpoint.
+- **Webhook targets are an SSRF surface.** https only, no userinfo, every resolved address must be public (IPv4-mapped and NAT64 forms included), curl pinned to the checked address with `CURLOPT_RESOLVE`, no redirects, capped body.
+- **Signatures use the Standard Webhooks scheme** both ways: outbound to receivers, inbound from the WordPress plugin. Verification is constant-time over every candidate, timestamps have a tolerance, and an inbound `webhook-id` is claimed once against replay.
+
+## Features
+
+| Area | What ships |
+|---|---|
+| Intake | JSON API, OpenAPI 3.1 spec (`openapi.yaml`), CORS allow-list, trusted-proxy client IP |
+| Abuse | Turnstile siteverify, single-use tokens, honeypot, form stamp, IP and email sliding windows, duplicate content |
+| Delivery | SQLite queue, leases, equal-jitter backoff, dead letters with replay, inline first attempt after `fastcgi_finish_request` |
+| Channels | Mail (file sink, sendmail with header-injection checks), JSON webhook (HMAC signed), Slack (mrkdwn escaped) |
+| Ops | `bin/gateway` CLI, `GET /api/health` with queue stats behind a bearer token, JSON request log with stage trace |
+| WordPress | `[contact_gateway]` shortcode plugin that relays through a signed server-side REST route |
+
+## Test matrix
+
+| Check | Where | Command |
 |---|---|---|
-| 200 | `delivered` | Sent to the transport once |
-| 200 | `already_delivered` | Retry of a delivered key; nothing sent |
-| 403 | `verification_failed` | Turnstile rejected the token, or the verifier was unreachable |
-| 409 | `duplicate` (`token_reused` / `content_duplicate`) | Token seen before, or same message within 24 h |
-| 409 | `idempotency_conflict` / `in_progress` | Key used for other content, or a send is running |
-| 413 | `payload_too_large` | Body over `max_body_bytes` (16 KB) |
-| 422 | `validation` + `fields` | Per-field messages |
-| 429 | `rate_limited` + `retry_after` | Also sends `Retry-After` |
-| 502 | `delivery_failed` + `idempotency_key` | Stored as pending; safe to retry |
+| PHPUnit (237 tests, failure paths, property test over backoff) | CI PHP 8.3 and 8.5, local | `vendor/bin/phpunit` |
+| API smoke on the built-in server (29 checks) | CI, local | `tests/smoke.sh` |
+| PHPStan max on `src`, 6 on tests, 8 on the plugin | CI, local | `vendor/bin/phpstan analyse` (+ `-c` the other two configs) |
+| Mutation testing | CI only (needs pcov) | `vendor/bin/infection` |
+| OpenAPI lint and two-way spec/code contract | CI, local | `npm run lint:openapi`, `OpenApiContractTest` |
+| PHP/JS simulator parity (golden file) | CI, local | `npm run conformance` |
+| Plugin against real WordPress, curl and a real Chromium | CI (Docker Compose) | `tests/wordpress/run.sh` |
 
-## Retry rule
+## Honest comparison
 
-When delivery fails, the submission stays in SQLite as `pending` and the client gets 502 with the idempotency key. If the client sent no key, the gateway derives one from the content hash. A later request with the same key and the same content passes all the usual checks (rate limit, a fresh single-use Turnstile token). It then makes **exactly one** new delivery attempt. There are no hidden retry loops. If the key is already `delivered`, the gateway answers 200 `already_delivered` from storage and sends nothing. Before sending, a row is claimed with `UPDATE … SET status='sending' WHERE status='pending'`, so two retries that arrive together cannot both send.
-
-## Architecture decisions
-
-- **Domain logic and edges are separate.** `Gateway` holds the rules. `Verifier` (`SiteverifyVerifier`, `FixtureVerifier`), `Transport` (`FileTransport`, `FailingTransport`) and `Clock` are interfaces, so the tests run offline and can move time forward.
-- **The fixture verifier follows Cloudflare's documented test secrets.** `1x…AA` always passes, `2x…AA` always fails, and `3x…AA` returns `timeout-or-duplicate`. It is not an "accept everything" stub.
-- **Check order puts cheap checks first:** size, validation, rate limit, token reuse, siteverify, duplicates, delivery. Validation failures do not use up rate-limit quota, so fixing a typo is free. Every checked request after validation counts, including rejected tokens.
-- **Tokens are marked used before verification.** A token is single-use whatever the verdict, which matches Turnstile's own semantics and stops replay against a slow verifier.
-- **Privacy:** IPs and tokens are stored only as HMAC-SHA256 hashes with a configured key. Rate hits and token hashes carry an `expires_at` and are purged on access.
-- **Verification fails closed:** an unreachable or malformed siteverify response counts as a failure. An optional `expected_hostname` check rejects tokens issued for another site.
-- **One page, two modes:** the preview in `web/` is the same file the local router serves. The router switches it to live mode against the real API. `web/mock.js` mirrors `Gateway` and `Validator` for the simulated preview.
+- **Contact Form 7 or WPForms** send inside the request and depend on the site's mail setup. They are easier to install. This gateway adds a separate service to run, but survives a downstream outage without losing or duplicating messages.
+- **Formspree-style hosted endpoints** need no server at all. This gateway keeps the data on your host and lets you audit every check.
+- **A plain Turnstile check in PHP** stops bots but does nothing for delivery, rate limits or replays.
 
 ## Known limits
 
-- **There is no production mail transport.** Only the file sink and a failing stub ship. A real deployment needs an SMTP or HTTP-API `Transport`, and it is not included on purpose.
-- **A crash mid-send leaves the row `sending`.** The gateway prefers at-most-once delivery, so such a message is never sent automatically. An operator has to reset it to `pending`.
-- **The rate limit is a simple per-IP window.** It is not a sliding log across several servers. SQLite suits a single host.
-- **The simulated preview is not the server.** Its email check is simpler than `FILTER_VALIDATE_EMAIL`, its demo hash is not SHA-256, and its state resets when the page reloads.
-- **No CSRF token:** the API is meant to be same-origin and protected by Turnstile. Add a CSRF check if you embed the form in a cookie-authenticated site.
+- **The Pages preview is not yet rebuilt for v0.2.** `web/sim/gateway.js` mirrors the v0.2 pipeline and passes the parity check, but the page still runs the v0.1 mock.
+- **SQLite means one host.** The queue and rate limits are not shared across servers.
+- **At-least-once, not exactly-once.** A worker that dies after the receiver accepted but before the row is marked delivered will send again; receivers should dedupe on `webhook-id`.
+- **No SMTP client.** Mail goes through `sendmail` or the file sink.
+- **No CSRF token.** The API expects Turnstile plus a same-origin or signed caller.
+
+## Related tools
+
+- [wp-hosting-doctor](https://github.com/iammehedi1/wp-hosting-doctor)
+- [wp-incident-lab](https://github.com/iammehedi1/wp-incident-lab)
+- [request-path-inspector](https://github.com/iammehedi1/request-path-inspector)
+- [wordpress-vps-blueprint](https://github.com/iammehedi1/wordpress-vps-blueprint)
 
 ## License
 

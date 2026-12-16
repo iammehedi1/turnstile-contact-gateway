@@ -20,7 +20,7 @@
       <p class="lede">A contact form backed by a PHP and SQLite gateway: Turnstile verification, bounded validation, per-IP rate limits, duplicate protection, and a delivery retry that never sends twice.</p>
       <div class="notice" role="note" data-sim-only>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
-        <p><strong>Simulated preview.</strong> Verification and delivery are mocked in your browser. Nothing leaves this page: no network calls, no real Turnstile, no email. The PHP service runs only in local development and CI. <a href="#demo-controls">Demo controls</a> let you force each state.</p>
+        <p><strong>Simulated preview.</strong> Verification and delivery are mocked in your browser. Nothing leaves this page: no network calls, no real Turnstile, no email. The PHP service runs only in local development and CI. <a href="#demo-controls">Demo controls</a> let you force each state. This preview still shows the v0.1 synchronous flow; v0.2 answers <code>202</code> and delivers from a queue (see the README).</p>
       </div>
       <div class="notice notice-live" role="note" data-live-only hidden>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
