@@ -114,10 +114,10 @@ Decisions:
 
 ## Related tools
 
-- [wp-hosting-doctor](https://github.com/iammehedi1/wp-hosting-doctor)
-- [wp-incident-lab](https://github.com/iammehedi1/wp-incident-lab)
-- [request-path-inspector](https://github.com/iammehedi1/request-path-inspector)
-- [wordpress-vps-blueprint](https://github.com/iammehedi1/wordpress-vps-blueprint)
+- [wordpress-vps-blueprint](https://github.com/iammehedi1/wordpress-vps-blueprint): Ansible roles for a hardened multi-site Ubuntu VPS with nginx, PHP-FPM, Redis and fail2ban; use it when deploying the WordPress relay and gateway on your own host.
+- [wp-hosting-doctor](https://github.com/iammehedi1/wp-hosting-doctor): Read-only WP-CLI checks for PHP version, cron and Action Scheduler; use it when the WordPress site using the gateway has hosting problems that could affect form delivery.
+- [nginx-wp-lint](https://github.com/iammehedi1/nginx-wp-lint): WordPress-aware nginx config linter; use it to check that POST form routes and the signed REST relay are not cached and that FastCGI settings fit.
+- [request-path-inspector](https://github.com/iammehedi1/request-path-inspector): DevTools panel for cache layers, cookies and redirects; use it when the form page or relay path behaves differently in the browser than the gateway logs show.
 
 ## License
 
