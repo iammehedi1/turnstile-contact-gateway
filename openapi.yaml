@@ -1,0 +1,308 @@
+openapi: 3.1.0
+info:
+  title: Turnstile Contact Gateway
+  version: 0.2.0
+  summary: Contact form intake with Turnstile verification and queued, signed delivery.
+  description: |
+    A submission passes these checks in order, cheapest first, and stops at the first failure:
+    size, honeypot, form stamp (minimum fill time), validation, rate limits (IP, mailbox),
+    idempotency replay, token reuse, Turnstile siteverify, duplicate content, enqueue.
+
+    `202 Accepted` means the message is stored in SQLite with one queued delivery job per
+    configured channel. Delivery, retries with backoff and dead-lettering happen in the worker
+    (`bin/gateway worker`), never in the request. The response never says which spam check
+    matched a honeypot submission: those get the same 202 shape with nothing stored.
+
+    Requests may come from a browser (CORS allow-list via `allowed_origins`) or from a server
+    such as the WordPress plugin, signed with the Standard Webhooks scheme and the shared
+    `inbound_secret`. Only signed requests may set `client_ip`.
+
+    Any other method on these paths gets `405 method_not_allowed` with an `Allow` header;
+    any other `/api/` path gets `404 not_found`. Every response carries `Cache-Control: no-store`
+    and `Vary: Origin`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://127.0.0.1:10900
+    description: Local development server (php -S, see README)
+tags:
+  - name: contact
+  - name: operations
+paths:
+  /api/contact:
+    post:
+      tags: [contact]
+      operationId: submitContact
+      summary: Submit a contact message
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: |
+            16-64 characters of `[A-Za-z0-9_-]`, optionally quoted (RFC 8941 sf-string), as in the
+            IETF httpapi Idempotency-Key draft. A retry with the same key and the same content gets
+            the stored response back with `Idempotent-Replayed: true` and causes no new delivery.
+            Wins over the `idempotency_key` body field.
+          schema: { type: string, pattern: '^"?[A-Za-z0-9_-]{16,64}"?$' }
+        - name: webhook-id
+          in: header
+          required: false
+          description: Server-to-server only. Unique per request; reuse within 2x tolerance is refused.
+          schema: { type: string, maxLength: 256 }
+        - name: webhook-timestamp
+          in: header
+          required: false
+          description: Server-to-server only. Unix seconds; must be within `signature_tolerance` (300 s).
+          schema: { type: string, pattern: '^\d{1,12}$' }
+        - name: webhook-signature
+          in: header
+          required: false
+          description: |
+            Server-to-server only. `v1,<base64 HMAC-SHA256(inbound_secret, id + "." + timestamp + "." + body)>`;
+            several space-separated signatures are allowed for key rotation.
+          schema: { type: string }
+        - name: Origin
+          in: header
+          required: false
+          description: Checked against `allowed_origins` when that list is not empty.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactRequest' }
+            example:
+              name: Ada Example
+              email: ada@example.com
+              subject: Project enquiry
+              message: Hello, I would like to talk about a project.
+              token: XXXX.DUMMY.TOKEN.XXXX
+              form_stamp: v1.1800000000.2w8yH1W3l8m0c5kJ3pS6YVd0lq1x9oT4uR7eB2nA5cE
+          application/x-www-form-urlencoded:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ContactRequest'
+              description: Same fields; `cf-turnstile-response` is accepted as an alias for `token`.
+      responses:
+        '202':
+          description: Accepted and queued (or a replay of an earlier 202 for the same Idempotency-Key).
+          headers:
+            Idempotent-Replayed:
+              description: Present with value `true` when this is a stored response being replayed.
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Accepted' }
+        '400':
+          description: Malformed JSON, or the form stamp is missing, forged, too fresh, or expired.
+          headers:
+            Retry-After:
+              description: Only with `form_too_fast`.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [bad_json, form_invalid, form_too_fast, form_expired] }
+                      retry_after: { type: integer, minimum: 1 }
+        '401':
+          description: Signature headers present but missing, stale, wrong, or already used.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [bad_signature] }
+        '403':
+          description: Turnstile rejected the token, or the Origin is not allowed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [verification_failed, origin_not_allowed] }
+        '409':
+          description: The token was already used, or the same message was sent within `duplicate_window`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [token_reused, content_duplicate] }
+        '413':
+          description: Body larger than `max_body_bytes` (16 KiB). Nothing is parsed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [payload_too_large] }
+        '415':
+          description: Content-Type is not JSON or form-encoded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [unsupported_media_type] }
+        '422':
+          description: Field validation failed, or the Idempotency-Key belongs to different content.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [validation, idempotency_key_reused] }
+                      fields:
+                        type: object
+                        description: Field name to a human-readable message.
+                        additionalProperties: { type: string }
+        '429':
+          description: A sliding-window limit is full. Every request that passed validation counts, replays included.
+          headers:
+            Retry-After:
+              description: Seconds until enough earlier hits leave the window.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - required: [limit, retry_after]
+                    properties:
+                      error: { enum: [rate_limited] }
+                      limit: { type: string, enum: [ip, email] }
+                      retry_after: { type: integer, minimum: 1 }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '503':
+          description: Turnstile siteverify was unreachable or answered garbage. Fails closed; retry later with a new token.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      error: { enum: [verification_unavailable] }
+    options:
+      tags: [contact]
+      operationId: preflightContact
+      summary: CORS preflight
+      responses:
+        '204':
+          description: Carries Access-Control-Allow-* headers only for an allowed Origin.
+  /api/form-stamp:
+    get:
+      tags: [contact]
+      operationId: formStamp
+      summary: Issue a signed "form rendered at" stamp
+      description: >-
+        Fetch when the form is shown; send back as `form_stamp`. Never cached
+        (`Cache-Control: no-store`), so it works behind a full-page cache.
+      responses:
+        '200':
+          description: "A fresh stamp, or `stamp: null` when `require_form_stamp` is off."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, stamp, min_fill_seconds]
+                properties:
+                  ok: { type: boolean, const: true }
+                  stamp: { type: [string, 'null'], pattern: '^v1\.\d{1,12}\.[A-Za-z0-9_-]{43}$' }
+                  min_fill_seconds: { type: integer }
+                  max_age: { type: integer }
+  /api/health:
+    get:
+      tags: [operations]
+      operationId: health
+      summary: Liveness, and queue depth for operators
+      parameters:
+        - name: Authorization
+          in: header
+          required: false
+          description: '`Bearer <ops_token>` adds the `queue` object.'
+          schema: { type: string }
+      responses:
+        '200':
+          description: The database opened and is at the current schema.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, schema]
+                properties:
+                  ok: { type: boolean, const: true }
+                  schema: { type: integer }
+                  queue: { $ref: '#/components/schemas/QueueStats' }
+        '500': { $ref: '#/components/responses/ServerError' }
+components:
+  responses:
+    ServerError:
+      description: Unexpected failure (details go to the server log only).
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error: { enum: [server_error] }
+  schemas:
+    ContactRequest:
+      type: object
+      required: [name, email, message, token]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: "Single line." }
+        email: { type: string, format: email, maxLength: 254 }
+        subject: { type: string, maxLength: 150, description: "Optional, single line." }
+        message: { type: string, minLength: 10, maxLength: 5000, description: "Line breaks allowed; other control characters are not." }
+        token: { type: string, maxLength: 2048, description: "Turnstile response token (single use)." }
+        form_stamp: { type: string, description: "From GET /api/form-stamp (or minted by the WordPress plugin). Required unless `require_form_stamp` is off." }
+        idempotency_key: { type: string, pattern: '^[A-Za-z0-9_-]{16,64}$' }
+        website: { type: string, description: "Honeypot (name set by `honeypot_field`). Must be empty." }
+        client_ip: { type: string, description: "Only honoured on signed server-to-server requests." }
+    Accepted:
+      type: object
+      required: [ok, status, submission_id, idempotency_key, deliveries, message]
+      properties:
+        ok: { type: boolean, const: true }
+        status: { type: string, enum: [accepted] }
+        submission_id: { type: string, pattern: '^sub_[0-9a-f]{24}$' }
+        idempotency_key: { type: string }
+        deliveries:
+          type: array
+          items:
+            type: object
+            required: [channel, status]
+            properties:
+              channel: { type: string }
+              status: { type: string, enum: [queued] }
+        message: { type: string }
+    Error:
+      type: object
+      required: [ok, error, message]
+      properties:
+        ok: { type: boolean, const: false }
+        error: { type: string }
+        message: { type: string, description: "Safe to show to the visitor." }
+    QueueStats:
+      type: object
+      required: [queued, retrying, delivering, delivered, dead, oldest_due_age]
+      properties:
+        queued: { type: integer }
+        retrying: { type: integer }
+        delivering: { type: integer }
+        delivered: { type: integer }
+        dead: { type: integer }
+        oldest_due_age: { type: integer, description: "Seconds the oldest due job has waited; alert when this grows." }
